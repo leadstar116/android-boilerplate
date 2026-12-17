@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "revision": "1.0",
+  "pages": [
+    {
+      "id": "discover",
+      "title": "Discover",
+      "blocks": [
+        {"type": "heading", "text": "Find your everyday favorites"},
+        {"type": "text", "text": "Browse our curated categories and find something useful."},
+        {"type": "image", "path": "/images/category-2.png"},
+        {"type": "button", "text": "Shop home & living", "action": {"type": "catalog", "categoryId": 2}},
+        {"type": "button", "text": "About this shop", "action": {"type": "screen", "screenId": "about"}}
+      ]
+    },
+    {
+      "id": "about",
+      "title": "About",
+      "blocks": [
+        {"type": "heading", "text": "A better everyday shop"},
+        {"type": "text", "text": "This page is delivered by the API and can be changed without reinstalling the app."},
+        {"type": "button", "text": "Browse everything", "action": {"type": "catalog"}}
+      ]
+    }
+  ]
+}
