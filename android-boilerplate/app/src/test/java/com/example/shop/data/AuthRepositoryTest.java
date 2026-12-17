@@ -1,0 +1,69 @@
+package com.example.shop.data;
+
+import org.json.JSONObject;
+import org.junit.Test;
+import java.io.IOException;
+import static org.junit.Assert.*;
+
+public class AuthRepositoryTest {
+    private static final class MemoryStore implements SessionAccess {
+        JSONObject saved;
+        boolean failRead,failSave,failClear;
+        public Read read(){if(failRead)throw new IllegalStateException("read");return saved==null?Read.missing():Read.present(saved);}
+        public void save(JSONObject session){if(failSave)throw new IllegalStateException("save");saved=session;}
+        public void clear(){if(failClear)throw new IllegalStateException("clear");saved=null;}
+    }
+    private static final class FakeTransport implements AuthRepository.Transport {
+        boolean unauthorized,offline,revokeFails,badProfile;
+        int revokeCalls,profileCalls;
+        public JSONObject signIn(String e,String p,boolean r){return new JSONObject().put("token","token").put("expiresAt",System.currentTimeMillis()+3600000).put("user",new JSONObject().put("email",e));}
+        public JSONObject profile(String token) throws Exception{
+            profileCalls++;if(unauthorized)throw new AuthRepository.Unauthorized();if(offline)throw new IOException("offline");
+            return badProfile?new JSONObject():new JSONObject().put("user",new JSONObject().put("email","a@example.com"));
+        }
+        public void revoke(String token) throws Exception{revokeCalls++;if(revokeFails)throw new IOException("offline");}
+    }
+    private static JSONObject session(){return new JSONObject().put("token","token").put("user",new JSONObject().put("email","a@example.com"));}
+    @Test public void unauthorizedExpiresButOfflinePreservesLocalSession() throws Exception {
+        MemoryStore store=new MemoryStore();store.saved=session();FakeTransport api=new FakeTransport();AuthRepository repository=new AuthRepository(api,store);
+        api.offline=true;
+        try{repository.verify();fail();}catch(IOException expected){}
+        assertNotNull(store.saved);
+        api.offline=false;api.unauthorized=true;
+        assertEquals(AuthRepository.Verification.Kind.EXPIRED,repository.verify().kind);
+        assertNull(store.saved);
+    }
+    @Test public void localStorageAndRevocationFailuresAreSeparate() throws Exception {
+        MemoryStore store=new MemoryStore();store.saved=session();FakeTransport api=new FakeTransport();AuthRepository repository=new AuthRepository(api,store);
+        store.failClear=true;
+        try{repository.signOut();fail();}catch(AuthRepository.LocalStorageFailure expected){}
+        assertEquals(0,api.revokeCalls);assertNotNull(store.saved);
+        store.failClear=false;api.revokeFails=true;
+        assertEquals(AuthRepository.Logout.REVOCATION_FAILED,repository.signOut());
+        assertNull(store.saved);assertEquals(1,api.revokeCalls);
+        api.revokeFails=false;
+        assertEquals(AuthRepository.Logout.SIGNED_OUT,repository.retryRevocation());
+        assertEquals(2,api.revokeCalls);
+        store.failRead=true;
+        try{repository.current();fail();}catch(AuthRepository.LocalStorageFailure expected){}
+    }
+    @Test public void failedPersistenceDoesNotReportSuccessfulSignIn() throws Exception {
+        MemoryStore store=new MemoryStore();store.failSave=true;FakeTransport api=new FakeTransport();AuthRepository repository=new AuthRepository(api,store);
+        try{repository.signIn("a@example.com","password",false);fail();}catch(AuthRepository.LocalStorageFailure expected){}
+        assertEquals(1,api.revokeCalls);
+    }
+    @Test public void locallyExpiredSessionSkipsNetworkVerification() throws Exception {
+        FakeTransport api=new FakeTransport();SessionAccess store=new SessionAccess(){
+            public Read read(){return Read.expired();}
+            public void save(JSONObject session){}
+            public void clear(){}
+        };
+        assertEquals(AuthRepository.Verification.Kind.EXPIRED,new AuthRepository(api,store).verify().kind);
+        assertEquals(0,api.profileCalls);
+    }
+    @Test public void malformedProfileDoesNotValidateSavedSession() throws Exception {
+        MemoryStore store=new MemoryStore();store.saved=session();FakeTransport api=new FakeTransport();api.badProfile=true;
+        try{new AuthRepository(api,store).verify();fail();}catch(IllegalStateException expected){}
+        assertNotNull(store.saved);
+    }
+}

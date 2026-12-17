@@ -24,4 +24,17 @@ public class RequestTrackerTest {
         assertEquals(-1,tracker.begin("screen","other"));
         final boolean[] late={false};tracker.attach("screen",ticket,()->late[0]=true);assertTrue(late[0]);
     }
+    @Test public void cancellationCallbackCannotCompleteReplacedTicket(){
+        RequestTracker tracker=new RequestTracker();
+        long old=tracker.begin("screen","old");
+        final boolean[] accepted={true};
+        tracker.attach("screen",old,()->accepted[0]=tracker.complete("screen",old));
+        long next=tracker.begin("screen","next");
+        assertFalse(accepted[0]);assertTrue(tracker.complete("screen",next));
+    }
+    @Test public void closeInvalidatesBeforeInvokingCancellation(){
+        RequestTracker tracker=new RequestTracker();long ticket=tracker.begin("catalog","one");
+        final boolean[] accepted={true};tracker.attach("catalog",ticket,()->accepted[0]=tracker.complete("catalog",ticket));
+        tracker.close();assertFalse(accepted[0]);
+    }
 }

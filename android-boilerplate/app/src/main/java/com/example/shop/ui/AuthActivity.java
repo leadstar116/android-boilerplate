@@ -2,60 +2,82 @@ package com.example.shop.ui;
 
 import android.os.Bundle;
 import android.text.InputType;
+import android.view.View;
 import android.widget.*;
 import com.example.shop.R;
+import com.example.shop.data.AuthRepository;
+import com.example.shop.data.SessionAccess;
 import com.example.shop.presentation.AuthController;
+import com.example.shop.presentation.AuthState;
 import com.example.shop.presentation.Cancellable;
 import com.example.shop.presentation.ScreenLoader;
-import com.example.shop.presentation.ScreenState;
 import org.json.JSONObject;
 
 public final class AuthActivity extends AppActivity {
     private LinearLayout content;
     private AuthController controller;
-    private boolean register,formVisible,signingOut;
+    private boolean register,formVisible;
     private EditText email,password;
     private TextView message;
-    private Button submit,toggle;
+    private Button submit,toggle,retryStatus;
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);root();titleBar(getString(R.string.account));content=scrollContent();register=state!=null&&state.getBoolean("register");
         controller=new AuthController(new AuthController.Port(){
-            @Override public Cancellable current(ScreenLoader.Callback<JSONObject> done){
-                return tasks.call(services.auth()::current,done);
-            }
-            @Override public Cancellable verify(ScreenLoader.Callback<JSONObject> done){
-                return tasks.call(services.auth()::verify,done);
-            }
+            @Override public Cancellable current(ScreenLoader.Callback<SessionAccess.Read> done){return tasks.call(services.auth()::current,done);}
+            @Override public Cancellable verify(ScreenLoader.Callback<AuthRepository.Verification> done){return tasks.call(services.auth()::verify,done);}
             @Override public Cancellable signIn(String address,String secret,boolean create,ScreenLoader.Callback<JSONObject> done){
                 return tasks.call(()->services.auth().signIn(address,secret,create),done);
             }
-            @Override public Cancellable signOut(ScreenLoader.Callback<Boolean> done){
-                return tasks.call(()->{services.auth().signOut();return true;},done);
-            }
+            @Override public Cancellable signOut(ScreenLoader.Callback<AuthRepository.Logout> done){return tasks.call(services.auth()::signOut,done);}
+            @Override public Cancellable retryRevocation(ScreenLoader.Callback<AuthRepository.Logout> done){return tasks.call(services.auth()::retryRevocation,done);}
         },this::renderState);
         controller.start();
     }
-    private void renderState(ScreenState<JSONObject> state){
-        if(state.data!=null){
-            if(formVisible&&password!=null)password.setText("");
-            formVisible=false;
-            String note=state.kind==ScreenState.Kind.LOADING?getString(R.string.checking_session):
-                state.kind==ScreenState.Kind.OFFLINE?getString(R.string.offline_session):getString(R.string.signed_in);
-            account(state.data.optJSONObject("user"),note);return;
+    private void renderState(AuthState state){
+        switch(state.kind){
+            case VALID:
+                if(formVisible&&password!=null)password.setText("");
+                formVisible=false;account(state.user,getString(R.string.signed_in),true);return;
+            case UNVERIFIED:
+                formVisible=false;account(state.user,getString(R.string.session_unverified),true);return;
+            case SIGNING_OUT:
+                formVisible=false;account(state.user,getString(R.string.signing_out),false);return;
+            case CHECKING:
+                formVisible=false;content.removeAllViews();fill(content,text(getString(R.string.checking_account),16,MUTED,false));return;
+            case OFFLINE:case ERROR:case LOCAL_STORAGE_ERROR:
+                if(state.user!=null){
+                    formVisible=false;
+                    int note=state.kind==AuthState.Kind.OFFLINE?R.string.offline_session:
+                        state.kind==AuthState.Kind.LOCAL_STORAGE_ERROR?R.string.session_storage_error:R.string.session_verify_error;
+                    account(state.user,getString(note),true);return;
+                }
+                break;
+            default:break;
         }
-        if(state.kind==ScreenState.Kind.LOADING){
-            if(formVisible){submit.setEnabled(false);toggle.setEnabled(false);message.setText(R.string.please_wait);}
-            else {content.removeAllViews();fill(content,text(getString(R.string.checking_account),16,MUTED,false));}
-            return;
+        if(state.kind==AuthState.Kind.SIGNING_IN||state.kind==AuthState.Kind.REVOKING){
+            if(!formVisible)form();
+            submit.setEnabled(false);toggle.setEnabled(false);
+            message.setText(state.kind==AuthState.Kind.REVOKING?R.string.retrying_signout:R.string.please_wait);
+            retryStatus.setVisibility(View.GONE);return;
         }
-        boolean wasSignout=signingOut;
-        if(wasSignout&&(state.kind==ScreenState.Kind.EMPTY||state.kind==ScreenState.Kind.OFFLINE))register=false;
+        if(state.kind==AuthState.Kind.EXPIRED||state.kind==AuthState.Kind.SIGNED_OUT||state.kind==AuthState.Kind.REVOCATION_FAILED)register=false;
         if(!formVisible)form();
-        if(state.kind==ScreenState.Kind.EMPTY)signingOut=false;
         submit.setEnabled(true);toggle.setEnabled(true);
-        if(state.kind==ScreenState.Kind.ERROR)message.setText(state.message==null?getString(R.string.connection_retry):state.message);
-        else if(state.kind==ScreenState.Kind.OFFLINE){message.setText(wasSignout?R.string.local_logout:R.string.connection_retry);signingOut=false;}
-        else message.setText("");
+        retryStatus.setVisibility(controller.canRetry()?View.VISIBLE:View.GONE);
+        switch(state.kind){
+            case EXPIRED:message.setText(R.string.session_expired);break;
+            case REVOCATION_FAILED:message.setText(R.string.session_revocation_error);break;
+            case LOCAL_STORAGE_ERROR:message.setText(R.string.session_storage_error);break;
+            case OFFLINE:message.setText(R.string.connection_retry);break;
+            case ERROR:message.setText(authError(state.httpStatus));break;
+            default:message.setText("");break;
+        }
+    }
+    private int authError(int status){
+        if(status==401||status==400)return R.string.auth_invalid;
+        if(status==409)return R.string.auth_exists;
+        if(status==429)return R.string.auth_limited;
+        return R.string.auth_error;
     }
     private void form(){
         formVisible=true;content.removeAllViews();
@@ -65,9 +87,10 @@ public final class AuthActivity extends AppActivity {
         password=new EditText(this);password.setSingleLine(true);password.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
         password.setHint(R.string.password_hint);tint(password);fill(content,password);space(content,16);
         message=text("",14,MUTED,false);fill(content,message);
-        submit=button(getString(register?R.string.register:R.string.log_in),true,()->signIn());
+        submit=button(getString(register?R.string.register:R.string.log_in),true,this::signIn);
         toggle=button(getString(register?R.string.already_registered:R.string.create_account),false,()->{register=!register;form();});
         fill(content,submit);space(content,8);fill(content,toggle);
+        retryStatus=button(getString(R.string.retry),false,()->controller.retry());fill(content,retryStatus);retryStatus.setVisibility(View.GONE);
     }
     private void signIn(){
         String address=email.getText().toString().trim(),secret=password.getText().toString();
@@ -75,11 +98,12 @@ public final class AuthActivity extends AppActivity {
         if(secret.length()<8||secret.length()>128){password.setError(getString(R.string.invalid_password));return;}
         controller.signIn(address,secret,register);
     }
-    private void account(JSONObject user,String note){
+    private void account(JSONObject user,String note,boolean allowLogout){
         content.removeAllViews();fill(content,text(getString(R.string.your_account),24,INK,true));space(content,12);
         fill(content,text(user==null?"":user.optString("email"),16,INK,false));space(content,8);
         fill(content,text(note,14,MUTED,false));space(content,20);
-        fill(content,button(getString(R.string.log_out),true,()->{signingOut=true;controller.signOut();}));
+        if(controller.canRetry()){fill(content,button(getString(R.string.retry),false,()->controller.retry()));space(content,8);}
+        if(allowLogout)fill(content,button(getString(R.string.log_out),true,()->controller.signOut()));
     }
     @Override protected void onSaveInstanceState(Bundle state){state.putBoolean("register",register);super.onSaveInstanceState(state);}
     @Override protected void onDestroy(){controller.close();super.onDestroy();}

@@ -22,4 +22,28 @@ public class RemoteControllerTest {
         assertEquals(ScreenState.Kind.OFFLINE,last.kind);assertSame(saved,last.data);
         controller.close();
     }
+    @Test public void delayedCacheCannotReplaceFreshManifest() throws Exception {
+        ScreenManifest stale=ScreenManifest.parse("{\"schemaVersion\":1,\"revision\":\"old\",\"pages\":[]}");
+        ScreenManifest fresh=ScreenManifest.parse("{\"schemaVersion\":1,\"revision\":\"new\",\"pages\":[]}");
+        @SuppressWarnings("unchecked") ScreenLoader.Callback<ScreenManifest>[] callbacks=new ScreenLoader.Callback[2];
+        List<ScreenState<ScreenManifest>> states=new ArrayList<>();
+        RemoteController controller=new RemoteController(new RemoteController.Port(){
+            public Cancellable cached(ScreenLoader.Callback<ScreenManifest> done){callbacks[0]=done;return ()->{};}
+            public Cancellable refresh(ScreenLoader.Callback<ScreenManifest> done){callbacks[1]=done;return ()->{};}
+        },states::add);
+        controller.start();controller.refresh();callbacks[1].done(fresh,null);callbacks[0].done(stale,null);
+        assertSame(fresh,states.get(states.size()-1).data);
+    }
+    @Test public void delayedCacheBecomesFallbackAfterRefreshFailure() throws Exception {
+        ScreenManifest saved=ScreenManifest.parse("{\"schemaVersion\":1,\"revision\":\"saved\",\"pages\":[]}");
+        @SuppressWarnings("unchecked") ScreenLoader.Callback<ScreenManifest>[] callbacks=new ScreenLoader.Callback[2];
+        List<ScreenState<ScreenManifest>> states=new ArrayList<>();
+        RemoteController controller=new RemoteController(new RemoteController.Port(){
+            public Cancellable cached(ScreenLoader.Callback<ScreenManifest> done){callbacks[0]=done;return ()->{};}
+            public Cancellable refresh(ScreenLoader.Callback<ScreenManifest> done){callbacks[1]=done;return ()->{};}
+        },states::add);
+        controller.start();callbacks[1].done(null,new IOException("offline"));callbacks[0].done(saved,null);
+        ScreenState<ScreenManifest> last=states.get(states.size()-1);
+        assertEquals(ScreenState.Kind.OFFLINE,last.kind);assertSame(saved,last.data);
+    }
 }

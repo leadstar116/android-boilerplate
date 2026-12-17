@@ -21,4 +21,20 @@ public class PaginationStateTest {
         assertTrue(pages.begin());pages.append(Collections.singletonList(1),"1");
         assertTrue(pages.isFinished());
     }
+    @Test public void nonconsecutiveCursorCycleAndDuplicateOnlyPageStop(){
+        PaginationState<Integer> pages=new PaginationState<>(Integer::longValue);
+        pages.begin();pages.append(Collections.singletonList(1),"1");
+        pages.begin();pages.append(Collections.singletonList(2),"2");
+        pages.begin();pages.append(Collections.singletonList(3),"1");
+        assertTrue(pages.isFinished());
+        pages.reset();pages.begin();pages.append(Collections.singletonList(1),"1");
+        pages.begin();pages.append(Collections.singletonList(1),"2");
+        assertTrue(pages.isFinished());
+        pages.reset();pages.begin();pages.append(Collections.emptyList(),"still-more");
+        assertTrue(pages.isFinished());
+    }
+    @Test public void itemViewDoesNotCopyEntireCatalogForEveryRead(){
+        PaginationState<Integer> pages=new PaginationState<>(Integer::longValue);
+        assertSame(pages.items(),pages.items());
+    }
 }

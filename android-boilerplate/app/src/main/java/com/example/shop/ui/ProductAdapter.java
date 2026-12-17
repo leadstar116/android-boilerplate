@@ -45,6 +45,11 @@ final class ProductAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder>
         int added=products.size()-common;
         if(added>0){data.addAll(products.subList(common,products.size()));notifyItemRangeInserted(common,added);}
     }
+    void append(List<Product> products){
+        if(products.isEmpty())return;
+        if(skeleton){submit(products);return;}
+        int start=data.size();data.addAll(products);notifyItemRangeInserted(start,products.size());
+    }
     private LinearLayout card(){
         LinearLayout row=activity.horizontal();
         row.setPadding(activity.dp(12),activity.dp(12),activity.dp(12),activity.dp(12));row.setBackground(activity.shape(Color.WHITE,16));

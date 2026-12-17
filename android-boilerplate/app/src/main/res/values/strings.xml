@@ -27,6 +27,17 @@
     <string name="checking_session">Checking session…</string>
     <string name="signed_in">Signed in</string>
     <string name="offline_session">Offline · session not verified</string>
+    <string name="session_unverified">Checking saved session…</string>
+    <string name="session_expired">Session expired. Please sign in again.</string>
+    <string name="session_verify_error">Could not verify this session. Retry to check again.</string>
+    <string name="session_storage_error">Saved session is unavailable. Retry or sign in again.</string>
+    <string name="session_revocation_error">Logged out on this device. Server sign-out could not be confirmed.</string>
+    <string name="signing_out">Signing out…</string>
+    <string name="retrying_signout">Retrying server sign-out…</string>
+    <string name="auth_invalid">Invalid email or password.</string>
+    <string name="auth_exists">Email already registered.</string>
+    <string name="auth_limited">Too many attempts. Try again later.</string>
+    <string name="auth_error">Account request failed. Try again.</string>
     <string name="create_account_title">Create your account</string>
     <string name="welcome_back">Welcome back</string>
     <string name="email_address">Email address</string>

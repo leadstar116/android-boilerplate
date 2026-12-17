@@ -1,5 +1,6 @@
 package com.example.shop.presentation;
 
+import java.util.Objects;
 
 /** Reusable single-resource presenter. Caller supplies lifecycle-scoped async work. */
 public final class ScreenLoader<T> {
@@ -10,15 +11,19 @@ public final class ScreenLoader<T> {
     private final View<T> view;
     private final RequestTracker requests=new RequestTracker();
     private T current;
+    private String currentKey;
     public ScreenLoader(Source<T> source,View<T> view){this.source=source;this.view=view;}
     public void load(String key){
+        Objects.requireNonNull(key,"key");
         long ticket=requests.begin("screen",key);
         if(ticket<0)return;
+        if(!key.equals(currentKey)){current=null;currentKey=null;}
         view.render(ScreenState.loading(current));
         requests.attach("screen",ticket,source.load(key,(value,error)->{
             if(!requests.complete("screen",ticket))return;
             if(error!=null){view.render(FailureKind.offline(error)?ScreenState.offline(current,error.getMessage()):ScreenState.error(current,error.getMessage()));return;}
             current=value;
+            currentKey=key;
             view.render(value==null?ScreenState.empty(null):ScreenState.content(value));
         }));
     }

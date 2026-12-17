@@ -2,6 +2,8 @@ package com.example.shop.presentation;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Owns one request per purpose and rejects responses from cancelled/replaced requests. */
 public final class RequestTracker {
@@ -12,31 +14,50 @@ public final class RequestTracker {
         final long id; final String input; Cancellable work;
         Entry(long id,String input){this.id=id;this.input=input;}
     }
-    public synchronized long begin(String purpose,String input){
-        if(closed)return -1;
-        Entry old=active.get(purpose);
-        if(old!=null&&old.input.equals(input))return -1;
-        if(old!=null&&old.work!=null)old.work.cancel();
-        Entry fresh=new Entry(++nextId,input);active.put(purpose,fresh);return fresh.id;
+    public long begin(String purpose,String input){
+        Cancellable previous;
+        long ticket;
+        synchronized(this){
+            if(closed)return -1;
+            Entry old=active.get(purpose);
+            if(old!=null&&old.input.equals(input))return -1;
+            Entry fresh=new Entry(++nextId,input);
+            active.put(purpose,fresh);
+            previous=old==null?null:old.work;
+            ticket=fresh.id;
+        }
+        cancelSafely(previous);
+        return ticket;
     }
-    public synchronized void attach(String purpose,long id,Cancellable work){
+    public void attach(String purpose,long id,Cancellable work){
         if(work==null)throw new IllegalArgumentException("Request handle required");
-        Entry current=active.get(purpose);
-        if(current==null||current.id!=id||closed){work.cancel();return;}
-        current.work=work;
+        synchronized(this){
+            Entry current=active.get(purpose);
+            if(current!=null&&current.id==id&&!closed){current.work=work;return;}
+        }
+        cancelSafely(work);
     }
     public synchronized boolean complete(String purpose,long id){
         Entry current=active.get(purpose);
         if(current==null||current.id!=id||closed)return false;
         active.remove(purpose);return true;
     }
-    public synchronized void cancel(String purpose){
-        Entry current=active.remove(purpose);
-        if(current!=null&&current.work!=null)current.work.cancel();
+    public void cancel(String purpose){
+        Cancellable work;
+        synchronized(this){Entry current=active.remove(purpose);work=current==null?null:current.work;}
+        cancelSafely(work);
     }
-    public synchronized void close(){
-        closed=true;
-        for(Entry entry:active.values())if(entry.work!=null)entry.work.cancel();
-        active.clear();
+    public void close(){
+        List<Cancellable> work=new ArrayList<>();
+        synchronized(this){
+            if(closed)return;
+            closed=true;
+            for(Entry entry:active.values())if(entry.work!=null)work.add(entry.work);
+            active.clear();
+        }
+        for(Cancellable handle:work)cancelSafely(handle);
+    }
+    private static void cancelSafely(Cancellable work){
+        if(work!=null)try{work.cancel();}catch(RuntimeException ignored){}
     }
 }

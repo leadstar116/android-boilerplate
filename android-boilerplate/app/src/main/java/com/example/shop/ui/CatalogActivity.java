@@ -3,6 +3,7 @@ package com.example.shop.ui;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Parcelable;
 import android.text.*;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
@@ -16,6 +17,7 @@ import com.example.shop.presentation.Cancellable;
 import com.example.shop.presentation.CatalogController;
 import com.example.shop.presentation.ScreenLoader;
 import com.example.shop.presentation.ScreenState;
+import com.example.shop.presentation.ScrollRestoration;
 import java.util.*;
 
 public final class CatalogActivity extends AppActivity {
@@ -31,12 +33,15 @@ public final class CatalogActivity extends AppActivity {
     private StateView stateView;
     private long selectedCategory;
     private String query="";
+    private Parcelable pendingScroll;
+    private int pendingScrollIndex=-1;
     private final Runnable searchNow=()->{controller.setFilter(query,selectedCategory);list.scrollToPosition(0);};
 
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);root();
         selectedCategory=state==null?getIntent().getLongExtra(EXTRA_CATEGORY,0):state.getLong("category");
         query=state==null?"":state.getString("query","");
+        if(state!=null){pendingScroll=state.getParcelable("list_state");pendingScrollIndex=state.getInt("scroll_index",-1);}
         controller=new CatalogController(new CatalogController.Port(){
             @Override public Cancellable page(String q,long category,String cursor,ScreenLoader.Callback<com.example.shop.model.ProductPage> done){
                 return tasks.call(()->services.catalog().products(q,category,cursor),done);
@@ -48,7 +53,7 @@ public final class CatalogActivity extends AppActivity {
                 return tasks.call(services.catalog()::refreshCategories,done);
             }
         },new CatalogController.View(){
-            @Override public void products(ScreenState<List<Product>> screen,boolean append,boolean hasMore){renderProducts(screen,hasMore);}
+            @Override public void products(ScreenState<List<Product>> screen,boolean append,boolean hasMore){renderProducts(screen,append,hasMore);}
             @Override public void categories(List<Category> values,boolean authoritative,ScreenState.Kind status){renderCategories(values,authoritative,status);}
         });
         LinearLayout headline=horizontal();TextView title=text(getString(R.string.app_name),26,INK,true);
@@ -75,7 +80,8 @@ public final class CatalogActivity extends AppActivity {
         search.addTextChangedListener(new TextWatcher(){
             @Override public void beforeTextChanged(CharSequence s,int st,int c,int a){}
             @Override public void onTextChanged(CharSequence s,int st,int before,int count){
-                query=s.toString().trim();controller.invalidatePending();debounce.removeCallbacks(searchNow);debounce.postDelayed(searchNow,300);
+                query=s.toString().trim();pendingScroll=null;pendingScrollIndex=-1;
+                controller.invalidatePending();debounce.removeCallbacks(searchNow);debounce.postDelayed(searchNow,300);
             }
             @Override public void afterTextChanged(Editable e){}
         });
@@ -86,7 +92,8 @@ public final class CatalogActivity extends AppActivity {
             @Override public void onItemSelected(android.widget.AdapterView<?> p,View v,int pos,long id){
                 if(pos>=0&&pos<choices.size()){
                     long next=choices.get(pos).id;
-                    if(next!=selectedCategory){selectedCategory=next;debounce.removeCallbacks(searchNow);controller.setFilter(query,selectedCategory);list.scrollToPosition(0);}
+                    if(next!=selectedCategory){selectedCategory=next;pendingScroll=null;pendingScrollIndex=-1;
+                        debounce.removeCallbacks(searchNow);controller.setFilter(query,selectedCategory);list.scrollToPosition(0);}
                 }
             }
             @Override public void onNothingSelected(android.widget.AdapterView<?> p){}
@@ -98,18 +105,29 @@ public final class CatalogActivity extends AppActivity {
         });
         controller.loadCategories();controller.setFilter(query,selectedCategory);
     }
-    private void renderProducts(ScreenState<List<Product>> screen,boolean hasMore){
+    private void renderProducts(ScreenState<List<Product>> screen,boolean append,boolean hasMore){
         if(screen.kind==ScreenState.Kind.LOADING&&screen.data.isEmpty()){
             adapter.loading();stateView.show(ScreenState.Kind.LOADING,getString(R.string.loading_products));return;
         }
-        if(screen.data!=null)adapter.submit(screen.data);
+        if(screen.kind==ScreenState.Kind.CONTENT&&append){
+            if(screen.data.size()>adapter.size())adapter.append(screen.data.subList(adapter.size(),screen.data.size()));
+        }else if(screen.kind==ScreenState.Kind.CONTENT||screen.kind==ScreenState.Kind.EMPTY||
+            ((screen.kind==ScreenState.Kind.ERROR||screen.kind==ScreenState.Kind.OFFLINE)&&screen.data!=null&&screen.data.isEmpty())){
+            if(screen.data!=null)adapter.submit(screen.data);
+        }
         String message=null;
         if(screen.kind==ScreenState.Kind.LOADING)message=getString(R.string.loading_more);
         else if(screen.kind==ScreenState.Kind.EMPTY)message=getString(R.string.no_matching_products);
         else if(screen.kind==ScreenState.Kind.CONTENT&&!hasMore)message=getString(R.string.end_of_results);
         else if(screen.kind==ScreenState.Kind.ERROR)message=getString(R.string.product_load_error);
         stateView.show(screen.kind,message);
-        if(screen.kind==ScreenState.Kind.CONTENT&&hasMore)list.post(()->{if(!list.canScrollVertically(1))controller.next();});
+        if((screen.kind==ScreenState.Kind.CONTENT||screen.kind==ScreenState.Kind.EMPTY)&&pendingScroll!=null){
+            if(ScrollRestoration.needsMore(pendingScrollIndex,adapter.size(),hasMore)){controller.next();return;}
+            manager.onRestoreInstanceState(pendingScroll);pendingScroll=null;pendingScrollIndex=-1;
+        }
+        if(screen.kind==ScreenState.Kind.CONTENT&&hasMore)list.post(()->{
+            if(!isDestroyed()&&!list.canScrollVertically(1))controller.next();
+        });
     }
     private void renderCategories(List<Category> values,boolean authoritative,ScreenState.Kind status){
         if(status==ScreenState.Kind.ERROR||status==ScreenState.Kind.OFFLINE){
@@ -127,8 +145,13 @@ public final class CatalogActivity extends AppActivity {
         if(removed)selectedCategory=0;
         ArrayAdapter<Category> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,new ArrayList<>(choices));a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         categories.setAdapter(a);categories.setSelection(index);
-        if(removed&&adapter!=null){controller.setFilter(query,0);list.scrollToPosition(0);}
+        if(removed&&adapter!=null){pendingScroll=null;pendingScrollIndex=-1;controller.setFilter(query,0);list.scrollToPosition(0);}
     }
-    @Override protected void onSaveInstanceState(Bundle state){state.putLong("category",selectedCategory);state.putString("query",query);super.onSaveInstanceState(state);}
+    @Override protected void onSaveInstanceState(Bundle state){
+        state.putLong("category",selectedCategory);state.putString("query",query);
+        state.putParcelable("list_state",pendingScroll!=null?pendingScroll:manager.onSaveInstanceState());
+        state.putInt("scroll_index",pendingScroll!=null?pendingScrollIndex:manager.findFirstVisibleItemPosition());
+        super.onSaveInstanceState(state);
+    }
     @Override protected void onDestroy(){debounce.removeCallbacksAndMessages(null);controller.close();super.onDestroy();}
 }

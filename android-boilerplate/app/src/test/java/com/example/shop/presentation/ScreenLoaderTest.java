@@ -26,7 +26,7 @@ public class ScreenLoaderTest {
         final int[] calls={0};
         ScreenLoader<String> loader=new ScreenLoader<>((key,done)->{callbacks[calls[0]++]=done;return ()->{};},states::add);
         loader.load("first");callbacks[0].done("saved",null);
-        loader.load("refresh");callbacks[1].done(null,new IOException("offline"));
+        loader.load("first");callbacks[1].done(null,new IOException("offline"));
         assertEquals(ScreenState.Kind.OFFLINE,states.get(states.size()-1).kind);
         assertEquals("saved",states.get(states.size()-1).data);
     }
@@ -40,5 +40,16 @@ public class ScreenLoaderTest {
         loader.load("error");callbacks[1].done(null,new IllegalStateException("bad"));
         assertEquals(ScreenState.Kind.ERROR,states.get(states.size()-1).kind);
         loader.close();
+    }
+    @Test public void retainedContentBelongsOnlyToItsResourceKey(){
+        List<ScreenState<String>> states=new ArrayList<>();
+        @SuppressWarnings("unchecked") ScreenLoader.Callback<String>[] callbacks=new ScreenLoader.Callback[3];
+        final int[] calls={0};
+        ScreenLoader<String> loader=new ScreenLoader<>((key,done)->{callbacks[calls[0]++]=done;return ()->{};},states::add);
+        loader.load("a");callbacks[0].done("A",null);
+        loader.load("a");assertEquals("A",states.get(states.size()-1).data);
+        callbacks[1].done("A2",null);
+        loader.load("b");assertNull(states.get(states.size()-1).data);
+        callbacks[2].done(null,new IOException("offline"));assertNull(states.get(states.size()-1).data);
     }
 }

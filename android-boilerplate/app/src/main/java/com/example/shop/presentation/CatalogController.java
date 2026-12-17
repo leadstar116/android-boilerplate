@@ -46,6 +46,7 @@ public final class CatalogController {
         requests.attach("page",ticket,port.page(query,categoryId,cursor,(result,error)->{
             if(!requests.complete("page",ticket))return;
             if(error!=null){pages.fail();view.products(FailureKind.offline(error)?ScreenState.offline(pages.items(),error.getMessage()):ScreenState.error(pages.items(),error.getMessage()),cursor!=null,false);return;}
+            if(result==null){pages.fail();view.products(ScreenState.error(pages.items(),"Invalid product response"),cursor!=null,false);return;}
             int before=pages.items().size();
             pages.append(result.items,result.nextCursor);
             List<Product> data=pages.items();
