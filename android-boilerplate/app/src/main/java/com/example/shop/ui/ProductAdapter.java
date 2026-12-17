@@ -18,18 +18,32 @@ final class ProductAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder>
     private final Click click;
     private final RequestManager images;
     private final ArrayList<Product> data=new ArrayList<>();
-    private final Set<Long> ids=new HashSet<>();
     private boolean skeleton=true;
     ProductAdapter(AppActivity activity,Click click){this.activity=activity;this.click=click;this.images=Glide.with(activity);setHasStableIds(true);}
     @Override public int getItemCount(){return skeleton?7:data.size();}
     @Override public int getItemViewType(int position){return skeleton?0:1;}
     @Override public long getItemId(int position){return skeleton?-100-position:data.get(position).id;}
     int size(){return data.size();}
-    void loading(){data.clear();ids.clear();skeleton=true;notifyDataSetChanged();}
-    void reset(){data.clear();ids.clear();skeleton=false;notifyDataSetChanged();}
-    void append(List<Product> products){
-        if(skeleton){skeleton=false;data.clear();ids.clear();for(Product p:products)if(ids.add(p.id))data.add(p);notifyDataSetChanged();return;}
-        int start=data.size();for(Product p:products)if(ids.add(p.id))data.add(p);if(data.size()>start)notifyItemRangeInserted(start,data.size()-start);
+    void loading(){
+        if(skeleton)return;
+        int old=getItemCount();data.clear();skeleton=true;
+        if(old>0)notifyItemRangeRemoved(0,old);
+        notifyItemRangeInserted(0,getItemCount());
+    }
+    void submit(List<Product> products){
+        if(skeleton){int old=getItemCount();skeleton=false;data.clear();data.addAll(products);notifyItemRangeRemoved(0,old);if(!data.isEmpty())notifyItemRangeInserted(0,data.size());return;}
+        int common=0;
+        while(common<data.size()&&common<products.size()&&data.get(common).id==products.get(common).id)common++;
+        for(int i=0;i<common;i++){
+            Product old=data.get(i),fresh=products.get(i);
+            if(old.priceCents!=fresh.priceCents||!old.title.equals(fresh.title)||!old.category.equals(fresh.category)||!old.imagePath.equals(fresh.imagePath)){
+                data.set(i,fresh);notifyItemChanged(i);
+            }
+        }
+        int removed=data.size()-common;
+        if(removed>0){data.subList(common,data.size()).clear();notifyItemRangeRemoved(common,removed);}
+        int added=products.size()-common;
+        if(added>0){data.addAll(products.subList(common,products.size()));notifyItemRangeInserted(common,added);}
     }
     private LinearLayout card(){
         LinearLayout row=activity.horizontal();
@@ -62,7 +76,7 @@ final class ProductAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder>
         if(!(holder instanceof ProductHolder))return;
         ProductHolder h=(ProductHolder)holder;Product p=data.get(position);
         h.title.setText(p.title);h.category.setText(p.category);h.price.setText(p.displayPrice());h.image.setContentDescription(p.title);
-        images.load(activity.app.api.imageUrl(p.imagePath)).diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
+        images.load(activity.services.api().imageUrl(p.imagePath)).diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
             .placeholder(android.R.color.darker_gray).error(android.R.drawable.ic_menu_gallery)
             .override(activity.dp(96),activity.dp(96)).centerCrop().into(h.image);
         h.itemView.setOnClickListener(v->click.open(p));h.itemView.setContentDescription(p.title+", "+p.displayPrice());

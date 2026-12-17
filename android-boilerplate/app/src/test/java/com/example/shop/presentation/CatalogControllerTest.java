@@ -1,0 +1,56 @@
+package com.example.shop.presentation;
+
+import com.example.shop.model.Category;
+import com.example.shop.model.Product;
+import com.example.shop.model.ProductPage;
+import org.json.JSONObject;
+import org.junit.Test;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import static org.junit.Assert.*;
+
+public class CatalogControllerTest {
+    private static Product product(long id) throws Exception {
+        return Product.fromJson(new JSONObject().put("id",id).put("categoryId",1).put("priceCents",100)
+            .put("title","Item "+id).put("category","Demo").put("description","").put("imagePath","/images/a.png"));
+    }
+    @Test public void filterCancelsOldPageAndIgnoresStaleResult() throws Exception {
+        class Port implements CatalogController.Port {
+            final List<ScreenLoader.Callback<ProductPage>> callbacks=new ArrayList<>();
+            final List<Boolean> cancelled=new ArrayList<>();
+            public Cancellable page(String q,long c,String cursor,ScreenLoader.Callback<ProductPage> done){
+                callbacks.add(done);cancelled.add(false);int index=cancelled.size()-1;return ()->cancelled.set(index,true);
+            }
+            public Cancellable cachedCategories(ScreenLoader.Callback<List<Category>> done){return ()->{};}
+            public Cancellable refreshCategories(ScreenLoader.Callback<List<Category>> done){return ()->{};}
+        }
+        Port port=new Port();List<ScreenState<List<Product>>> states=new ArrayList<>();
+        CatalogController controller=new CatalogController(port,new CatalogController.View(){
+            public void products(ScreenState<List<Product>> state,boolean append,boolean more){states.add(state);}
+            public void categories(List<Category> rows,boolean authoritative,ScreenState.Kind kind){}
+        });
+        controller.setFilter("old",0);controller.setFilter("new",2);
+        assertTrue(port.cancelled.get(0));
+        port.callbacks.get(0).done(new ProductPage(Arrays.asList(product(1)),null),null);
+        assertEquals(ScreenState.Kind.LOADING,states.get(states.size()-1).kind);
+        port.callbacks.get(1).done(new ProductPage(Arrays.asList(product(2),product(2)),null),null);
+        assertEquals(1,states.get(states.size()-1).data.size());
+        assertEquals(2,states.get(states.size()-1).data.get(0).id);
+        controller.close();
+    }
+    @Test public void pendingDebounceBlocksOldPageRequest() {
+        final int[] calls={0};
+        CatalogController.Port port=new CatalogController.Port(){
+            public Cancellable page(String q,long c,String cursor,ScreenLoader.Callback<ProductPage> done){calls[0]++;return ()->{};}
+            public Cancellable cachedCategories(ScreenLoader.Callback<List<Category>> done){return ()->{};}
+            public Cancellable refreshCategories(ScreenLoader.Callback<List<Category>> done){return ()->{};}
+        };
+        CatalogController controller=new CatalogController(port,new CatalogController.View(){
+            public void products(ScreenState<List<Product>> state,boolean append,boolean more){}
+            public void categories(List<Category> rows,boolean authoritative,ScreenState.Kind kind){}
+        });
+        controller.setFilter("a",0);controller.invalidatePending();controller.next();assertEquals(1,calls[0]);
+        controller.setFilter("ab",0);assertEquals(2,calls[0]);controller.close();
+    }
+}

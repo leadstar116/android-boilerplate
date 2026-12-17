@@ -1,6 +1,6 @@
-# Requirements matrix — 2026-12-17
+# Requirements matrix — Phase 1 baseline and Phase 2B.1 update
 
-Statuses describe the **whole requirement**, including verification. `Source` uses these paths: `A/` = `android-boilerplate/app/src/main/java/com/example/shop/`, `B/` = `android-boilerplate/app/`, `S/` = `server/`. `T` = automated test run this audit; `C` = source/config inspection only; `D` = device test unavailable. `—` means no specific issue. Each acceptance criterion is an observable completion condition. Backend tests: Node 20.20.0, `npm ci` and 8/8 `npm test` passed. Android Gradle result is recorded in `IMPLEMENTATION_AUDIT.md`.
+The first table is the **2026-12-17 Phase 1 baseline**. The second table records Phase 2B.1 changes without rewriting historical evidence. Statuses describe the **whole requirement**, including verification. `Source` uses these paths: `A/` = `android-boilerplate/app/src/main/java/com/example/shop/`, `B/` = `android-boilerplate/app/`, `S/` = `server/`. `T` = automated test run; `C` = source/config inspection only; `D` = device test unavailable. `—` means no specific issue. Each acceptance criterion is an observable completion condition. Phase 1 backend tests: Node 20.20.0, `npm ci` and 8/8 `npm test` passed. Android Gradle result is recorded in `IMPLEMENTATION_AUDIT.md`.
 
 | ID | Requirement | Status | Source | Evidence | Test result | Issue | Improvement | Priority | Acceptance criteria |
 |---|---|---|---|---|---|---|---|---|---|
@@ -110,3 +110,22 @@ Statuses describe the **whole requirement**, including verification. `Source` us
 | TEST-04 | Android API/auth/catalog/category/theme/remote end-to-end | BLOCKED | `A/ui/`, `A/data/` | Source only | D | No APK/device | Execute acceptance scenarios | P1 | All workflows pass with evidence |
 
 **Coverage:** 104 requirements: 5 IMPLEMENTED AND VERIFIED (4.8%), 40 IMPLEMENTED BUT NOT VERIFIED (38.5%), 54 PARTIALLY IMPLEMENTED (51.9%), 1 NOT IMPLEMENTED (1.0%), and 4 BLOCKED (3.8%). Count only the five fully verified requirements as verified coverage. Source-only Android items remain open until APK/device tests exist.
+
+## Phase 2B.1 delta — code complete, Android gate open
+
+These rows track the new phase independently of the Phase 1 numerical baseline. Node 20 backend tests passed 9/9; isolated Java presentation tests passed 10/10 and theme logic 1/1. No APK was compiled locally. All Android integration claims remain unverified until online and device checks.
+
+| ID | Requirement | Status | Source | Evidence | Test result | Issue | Improvement | Priority | Acceptance criteria |
+|---|---|---|---|---|---|---|---|---|---|
+| P2B-01 | Separate presentation, data and rendering | IMPLEMENTED BUT NOT VERIFIED | `A/presentation/*Controller.java`, `A/ui/*Activity.java` | Controllers own transitions; Activities render | C; isolated Java tests | Android compile/runtime pending | Online build/device flow | P1 | All existing flows render correctly |
+| P2B-02 | Reusable lifecycle-aware state | IMPLEMENTED BUT NOT VERIFIED | `A/presentation/ScreenState.java`, `ScreenLoader.java`, `A/ui/TaskScope.java` | Shared enum, scoped async callbacks | 10 isolated JUnit pass | Android lifecycle not tested | Destroy/recreate stress | P1 | No callback updates destroyed Activity |
+| P2B-03 | Loading/content/empty/error/offline states | IMPLEMENTED BUT NOT VERIFIED | `A/presentation/ScreenState.java`, `A/ui/StateView.java` | Shared state and retry display | C; state transitions tested | Visual/device behavior open | UI fault injection | P1 | Five states display consistently |
+| P2B-04 | Reusable pagination | IMPLEMENTED BUT NOT VERIFIED | `A/presentation/PaginationState.java`, `CatalogController.java` | Cursor, end, retry, unique IDs | Isolated JUnit pass | UI scroll untested | Device paging test | P1 | Pages append once, stop and retry |
+| P2B-05 | Centralized dependencies | IMPLEMENTED BUT NOT VERIFIED | `A/AppServices.java`, `A/ShopApplication.java` | One application container | C | Android construction untested | Online compile/launch | P1 | Repositories available in each Activity |
+| P2B-06 | Lifecycle/cancellation | IMPLEMENTED BUT NOT VERIFIED | `A/ui/TaskScope.java`, `A/presentation/RequestTracker.java` | Cancel futures, ignore old tickets | Isolated JUnit pass | Socket may wait for timeout | Slow-link device test | P1 | No stale/destroyed UI callback |
+| P2B-07 | Duplicate requests/stale responses | IMPLEMENTED BUT NOT VERIFIED | `A/presentation/RequestTracker.java`, `CatalogController.java` | Purpose/input identity and ticket check | Isolated JUnit pass | UI races untested | Rapid-input test | P1 | One active request per purpose, latest result only |
+| P2B-08 | Centralized theme | IMPLEMENTED BUT NOT VERIFIED | `A/data/ThemeTokens.java`, `ThemePreferences.java` | One accent key/tokens | Theme logic 1/1 pass with stubs | Device persistence untested | Relaunch/theme test | P1 | Theme persists and applies across screens |
+| P2B-09 | RecyclerView update pattern | IMPLEMENTED BUT NOT VERIFIED | `A/ui/ProductAdapter.java` | Range notifications and stable IDs | C | RecyclerView runtime untested | Long-scroll test | P1 | No full invalidation or wrong images |
+| P2B-10 | Android string resources | IMPLEMENTED BUT NOT VERIFIED | `B/src/main/res/values/strings.xml`, `A/ui/` | Fixed UI strings moved | XML/reference static pass | AAPT/resource compile pending | Online compile | P1 | All referenced resources package |
+| P2B-11 | Preserve existing functions/contracts/data | PARTIALLY IMPLEMENTED | `A/ui/`, `A/data/`, `S/test/api.test.js` | No schema/API code changes; backend 9/9 | T backend; D Android | End-to-end Android open | Full regression run | P1 | All catalog/auth/theme/remote flows pass |
+| P2B-12 | Support 50–100 Activities without repeated infrastructure | PARTIALLY IMPLEMENTED | `A/AppServices.java`, `A/presentation/`, `A/ui/AppNavigator.java` | Shared state/request/nav/theme patterns | C | Scale and maintenance trial absent | Add representative screens later | P2 | Ten varied screens add little duplicated infrastructure |

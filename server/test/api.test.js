@@ -97,3 +97,15 @@ test('remote screen config changes without restarting API and honors ETag',async
   const result=await request('/screens',{headers:{'If-None-Match':etag}});
   assert.equal(result.status,200);assert.notEqual(result.headers.get('etag'),etag);assert.equal(result.body.pages.at(-1).id,'new-page');
 });
+test('catalog and category response contracts retain required fields',async()=>{
+  const categories=await request('/categories');
+  assert.equal(categories.status,200);
+  for(const field of ['id','title','sortOrder','hash'])assert.ok(Object.hasOwn(categories.body.categories[0],field));
+  const page=await request('/products?limit=1');
+  assert.equal(page.status,200);assert.equal(page.body.items.length,1);
+  assert.equal(typeof page.body.nextCursor,'string');
+  for(const field of ['id','categoryId','category','title','priceCents','imagePath'])
+    assert.ok(Object.hasOwn(page.body.items[0],field));
+  const detail=await request('/products/'+page.body.items[0].id);
+  assert.equal(detail.status,200);assert.equal(typeof detail.body.description,'string');
+});
