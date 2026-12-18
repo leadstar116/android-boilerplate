@@ -11,10 +11,7 @@ public final class Category {
         this.id=id;this.title=title;this.sortOrder=sortOrder;this.hash=hash;
     }
     public static Category fromJson(JSONObject json) throws JSONException {
-        long id=json.getLong("id");
-        String title=json.getString("title"),hash=json.getString("hash");
-        if(id<=0||title.isEmpty()||title.length()>200||!hash.matches("[0-9a-f]{64}")) throw new JSONException("Invalid category record");
-        return new Category(id,title,json.getInt("sortOrder"),hash);
+        return CategorySnapshotValidator.record(json);
     }
     @Override public String toString(){return title;}
 }

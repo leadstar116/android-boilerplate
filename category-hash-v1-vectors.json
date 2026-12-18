@@ -1,0 +1,84 @@
+{
+  "description": "Existing API v1 category hash protocol, independent Node crypto fixtures; preserve exact UTF-8 bytes / JSON.stringify semantics. Tests should not normalize titles.",
+  "records": [
+    {
+      "id": 1,
+      "title": "Electronics",
+      "sortOrder": 0,
+      "canonical": "[1,\"Electronics\",0]",
+      "sha256": "d3dbeb79ca77530ca0f8a78652995be938ed5378e1a50f68f5e3870c3b71f95f"
+    },
+    {
+      "id": 2,
+      "title": "Quotes \" / \\ and line\n tab\t",
+      "sortOrder": -2147483648,
+      "canonical": "[2,\"Quotes \\\" / \\\\ and line\\n tab\\t\",-2147483648]",
+      "sha256": "211fefdb119108ded141ac20230cfee9edd32fe991a5a5fde47a75d95ee1f8cf"
+    },
+    {
+      "id": 3,
+      "title": "家居 🛍️ Café",
+      "sortOrder": 1,
+      "canonical": "[3,\"家居 🛍️ Café\",1]",
+      "sha256": "dbe03b7c93b3f3b714e0493349ffa7681bc9ea56094a33ef525b2fcfc7bb04a5"
+    },
+    {
+      "id": 4,
+      "title": "Café",
+      "sortOrder": 1,
+      "canonical": "[4,\"Café\",1]",
+      "sha256": "183fc529d3980bab5d34adb9b54af839580882986215b8ee5d6d6d2cbd97718b"
+    },
+    {
+      "id": 5,
+      "title": "Controls \u0000\u0001\b\f\r\u001f",
+      "sortOrder": 2,
+      "canonical": "[5,\"Controls \\u0000\\u0001\\b\\f\\r\\u001f\",2]",
+      "sha256": "f8c1f26db060a884f4d6b5aab4f5edf2067b8ca08ac23bc1ca0f0ab6a63ad9f6"
+    },
+    {
+      "id": 6,
+      "title": "Separators    and <tag>/path",
+      "sortOrder": 3,
+      "canonical": "[6,\"Separators    and <tag>/path\",3]",
+      "sha256": "0501390bd299c54b9c542fc81a05cedbbd688de03d90fce9f00c1185545dc84e"
+    },
+    {
+      "id": 9007199254740991,
+      "title": "Max safe integer",
+      "sortOrder": 2147483647,
+      "canonical": "[9007199254740991,\"Max safe integer\",2147483647]",
+      "sha256": "bdc5524c1e84e359e9afe47b5bd7acec101fe3bd4e600d0bc317eb4e064a6358"
+    }
+  ],
+  "snapshots": [
+    {
+      "name": "empty",
+      "orderedRecordIds": [],
+      "canonical": "[]",
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    {
+      "name": "single",
+      "orderedRecordIds": [
+        1
+      ],
+      "canonical": "[\"d3dbeb79ca77530ca0f8a78652995be938ed5378e1a50f68f5e3870c3b71f95f\"]",
+      "sha256": "6ece4a7383a0e70d2d5e281d9e73c66eb878f47b9e3820fce0c8e55863845423"
+    },
+    {
+      "name": "order-and-ties",
+      "orderedRecordIds": [
+        2,
+        1,
+        3,
+        4,
+        5,
+        6,
+        9007199254740991
+      ],
+      "canonical": "[\"211fefdb119108ded141ac20230cfee9edd32fe991a5a5fde47a75d95ee1f8cf\",\"d3dbeb79ca77530ca0f8a78652995be938ed5378e1a50f68f5e3870c3b71f95f\",\"dbe03b7c93b3f3b714e0493349ffa7681bc9ea56094a33ef525b2fcfc7bb04a5\",\"183fc529d3980bab5d34adb9b54af839580882986215b8ee5d6d6d2cbd97718b\",\"f8c1f26db060a884f4d6b5aab4f5edf2067b8ca08ac23bc1ca0f0ab6a63ad9f6\",\"0501390bd299c54b9c542fc81a05cedbbd688de03d90fce9f00c1185545dc84e\",\"bdc5524c1e84e359e9afe47b5bd7acec101fe3bd4e600d0bc317eb4e064a6358\"]",
+      "sha256": "6a046ac56fc89e056c35f6cfb6ebeb72e618e6b952357f6aea4f690db0b64adb"
+    }
+  ]
+}

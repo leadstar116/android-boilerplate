@@ -1,0 +1,70 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const os=require('node:os');
+const path=require('node:path');
+const Database=require('better-sqlite3');
+const {openDb}=require('../src/db');
+const {signature}=require('../src/migrations');
+const legacy=fs.readFileSync(path.join(__dirname,'fixtures','legacy-v0.sql'),'utf8');
+function fixture(){
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'shop-migrate-'));
+  return {filename:path.join(dir,'shop.sqlite'),cleanup:()=>fs.rmSync(dir,{recursive:true,force:true})};
+}
+function populate(db){
+  db.exec(legacy);
+  db.prepare('INSERT INTO categories VALUES(?,?,?)').run(7,'Café / Home',2);
+  db.prepare('INSERT INTO products(id,category_id,title,description,price_cents,image_path,active) VALUES(?,?,?,?,?,?,?)')
+    .run(50,7,'Existing product','Description',12345,'/images/category-1.png',1);
+  db.prepare('INSERT INTO users(id,email,password_hash,created_at) VALUES(?,?,?,?)').run(90,'old@example.com','salt:hash',123);
+  db.prepare('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)').run('existing-token-hash',90,9999999999999);
+  db.prepare('INSERT INTO metadata(key,value) VALUES(?,?)').run('seeded','1');
+  db.prepare('INSERT INTO metadata(key,value) VALUES(?,?)').run('custom','retain-me');
+}
+function rows(db){
+  const result={};for(const table of ['categories','products','users','sessions','metadata'])
+    result[table]=db.prepare('SELECT * FROM '+table+' ORDER BY 1').all();
+  return result;
+}
+test('fresh and populated legacy databases converge; repeat open preserves all rows',()=>{
+  const fresh=fixture(),old=fixture();
+  try{
+    const baseline=new Database(old.filename);populate(baseline);const before=rows(baseline);baseline.close();
+    const upgraded=openDb(old.filename),newDb=openDb(fresh.filename);
+    assert.deepEqual(rows(upgraded),before);
+    assert.deepEqual(signature(upgraded),signature(newDb));
+    assert.equal(upgraded.pragma('user_version',{simple:true}),1);
+    assert.deepEqual(upgraded.pragma('foreign_key_check'),[]);
+    assert.equal(upgraded.pragma('integrity_check')[0].integrity_check,'ok');
+    upgraded.close();newDb.close();
+    const reopened=openDb(old.filename);assert.deepEqual(rows(reopened),before);reopened.close();
+  }finally{fresh.cleanup();old.cleanup();}
+});
+test('failure after ledger creation rolls back version and user data',()=>{
+  const file=fixture();
+  try{
+    const old=new Database(file.filename);populate(old);const before=rows(old);old.close();
+    assert.throws(()=>openDb(file.filename,{afterLedger:()=>{throw new Error('injected');}}),/injected/);
+    const check=new Database(file.filename);
+    assert.equal(check.pragma('user_version',{simple:true}),0);
+    assert.equal(check.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='schema_migrations'").get().n,0);
+    assert.deepEqual(rows(check),before);check.close();
+    const recovered=openDb(file.filename);assert.deepEqual(rows(recovered),before);recovered.close();
+  }finally{file.cleanup();}
+});
+test('future, malformed and drifted schemas fail without modification',()=>{
+  for(const kind of ['future','unknown-v0','ledger-drift']){
+    const file=fixture();
+    try{
+      if(kind==='ledger-drift'){
+        const db=openDb(file.filename);db.prepare('UPDATE schema_migrations SET checksum=?').run('bad');db.close();
+      }else{
+        const db=new Database(file.filename);populate(db);
+        if(kind==='future')db.pragma('user_version = 9');
+        else db.exec('CREATE TABLE surprise(id INTEGER)');
+        db.close();
+      }
+      assert.throws(()=>openDb(file.filename),/schema|ledger/i);
+    }finally{file.cleanup();}
+  }
+});

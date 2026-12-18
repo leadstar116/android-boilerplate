@@ -4,17 +4,23 @@ import org.junit.Test;
 import java.util.*;
 import static org.junit.Assert.*;
 public class CategoryMergePlanTest {
-    private Category category(long id,String hash){return new Category(id,"Category "+id,0,hash);}
+    private Category category(long id,String title,int order,String hash){return new Category(id,title,order,hash);}
     @Test public void changedAndNewOnlyWithDeletion(){
-        Map<Long,String> local=new HashMap<>();local.put(1L,"same");local.put(2L,"old");local.put(3L,"deleted");
-        CategoryMergePlan p=CategoryMergePlan.compare(local,Arrays.asList(category(1,"same"),category(2,"new"),category(4,"created")));
+        Map<Long,Category> local=new HashMap<>();local.put(1L,category(1,"Same",0,"same"));local.put(2L,category(2,"Old",0,"old"));local.put(3L,category(3,"Deleted",0,"deleted"));
+        CategoryMergePlan p=CategoryMergePlan.compare(local,Arrays.asList(category(1,"Same",0,"same"),category(2,"New",0,"new"),category(4,"Created",0,"created")));
         assertEquals(2,p.upserts.size());assertEquals(2,p.upserts.get(0).id);assertEquals(4,p.upserts.get(1).id);assertEquals(Collections.singletonList(3L),p.deletes);
     }
     @Test public void unchangedSkipsAllWrites(){
-        CategoryMergePlan p=CategoryMergePlan.compare(Collections.singletonMap(1L,"unchanged"),Collections.singletonList(category(1,"unchanged")));
+        Category value=category(1,"Same",0,"unchanged");
+        CategoryMergePlan p=CategoryMergePlan.compare(Collections.singletonMap(1L,value),Collections.singletonList(value));
         assertTrue(p.upserts.isEmpty());assertTrue(p.deletes.isEmpty());
     }
+    @Test public void actualTitleAndOrderChangesCannotHideBehindSameHash(){
+        Category local=category(1,"Old",0,"same");
+        CategoryMergePlan p=CategoryMergePlan.compare(Collections.singletonMap(1L,local),Collections.singletonList(category(1,"New",2,"same")));
+        assertEquals(1,p.upserts.size());
+    }
     @Test(expected=IllegalArgumentException.class) public void duplicateRejected(){
-        CategoryMergePlan.compare(Collections.emptyMap(),Arrays.asList(category(1,"a"),category(1,"b")));
+        CategoryMergePlan.compare(Collections.emptyMap(),Arrays.asList(category(1,"A",0,"a"),category(1,"B",0,"b")));
     }
 }

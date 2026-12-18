@@ -1,0 +1,350 @@
+{
+  "contract": "category-hash-v1",
+  "valid": [
+    {
+      "name": "empty",
+      "records": [],
+      "canonical": "[]",
+      "utf8Hex": "5b5d",
+      "hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    {
+      "name": "tied-order",
+      "records": [
+        {
+          "id": 1,
+          "title": "Electronics",
+          "sortOrder": 0,
+          "hash": "d3dbeb79ca77530ca0f8a78652995be938ed5378e1a50f68f5e3870c3b71f95f",
+          "canonical": "[1,\"Electronics\",0]",
+          "utf8Hex": "5b312c22456c656374726f6e696373222c305d"
+        },
+        {
+          "id": 2,
+          "title": "Home & Living",
+          "sortOrder": 0,
+          "hash": "66b30003b42853b8ba1fe4a1f667d7d7262879189d59e7fc451697c807db44cd",
+          "canonical": "[2,\"Home & Living\",0]",
+          "utf8Hex": "5b322c22486f6d652026204c6976696e67222c305d"
+        },
+        {
+          "id": 3,
+          "title": "Accessories",
+          "sortOrder": 4,
+          "hash": "d13c0a9f8a783c9735c2e242b20372ac59bb8c95d8e8f33ea3fffdfb74cdb376",
+          "canonical": "[3,\"Accessories\",4]",
+          "utf8Hex": "5b332c224163636573736f72696573222c345d"
+        }
+      ],
+      "canonical": "[\"d3dbeb79ca77530ca0f8a78652995be938ed5378e1a50f68f5e3870c3b71f95f\",\"66b30003b42853b8ba1fe4a1f667d7d7262879189d59e7fc451697c807db44cd\",\"d13c0a9f8a783c9735c2e242b20372ac59bb8c95d8e8f33ea3fffdfb74cdb376\"]",
+      "utf8Hex": "5b2264336462656237396361373735333063613066386137383635323939356265393338656435333738653161353066363866356533383730633362373166393566222c2236366233303030336234323835336238626131666534613166363637643764373236323837393138396435396537666334353136393763383037646234346364222c2264313363306139663861373833633937333563326532343262323033373261633539626238633935643865386633336561336666666466623734636462333736225d",
+      "hash": "988cd7639775654c70985f321c8fcc3a4720fb685de1c8d894b7a19d34e745db"
+    },
+    {
+      "name": "unicode-escaping",
+      "records": [
+        {
+          "id": 7,
+          "title": "Café / 雪 🛍️",
+          "sortOrder": -3,
+          "hash": "cff068083d874626a4d05990b5464e7ef5045152251acac0acdb594120e9ded3",
+          "canonical": "[7,\"Café / 雪 🛍️\",-3]",
+          "utf8Hex": "5b372c22436166c3a9202f20e99baa20f09f9b8defb88f222c2d335d"
+        },
+        {
+          "id": 8,
+          "title": "Quote \" slash / backslash \\ newline\n tab\t ctrl\u0001 U+2028  U+2029 ",
+          "sortOrder": 4,
+          "hash": "efe68f0f9e3ba65cbdff3505afa445be2c3216feb6e11ee508facdd1e9aea05c",
+          "canonical": "[8,\"Quote \\\" slash / backslash \\\\ newline\\n tab\\t ctrl\\u0001 U+2028  U+2029 \",4]",
+          "utf8Hex": "5b382c2251756f7465205c2220736c617368202f206261636b736c617368205c5c206e65776c696e655c6e207461625c74206374726c5c753030303120552b32303238e280a820552b32303239e280a9222c345d"
+        }
+      ],
+      "canonical": "[\"cff068083d874626a4d05990b5464e7ef5045152251acac0acdb594120e9ded3\",\"efe68f0f9e3ba65cbdff3505afa445be2c3216feb6e11ee508facdd1e9aea05c\"]",
+      "utf8Hex": "5b2263666630363830383364383734363236613464303539393062353436346537656635303435313532323531616361633061636462353934313230653964656433222c2265666536386630663965336261363563626466663335303561666134343562653263333231366665623665313165653530386661636464316539616561303563225d",
+      "hash": "542f5edc619a2f1125b8bc09366c94e9ffd0a2e513d04279f634c028453bbece"
+    },
+    {
+      "name": "safe-id-bounds",
+      "records": [
+        {
+          "id": 1,
+          "title": " leading and trailing ",
+          "sortOrder": -2147483648,
+          "hash": "6ca96f01e2b2734ffd892351a9a5443a70074896e78ccb2d5eb52f10ed954061",
+          "canonical": "[1,\" leading and trailing \",-2147483648]",
+          "utf8Hex": "5b312c22206c656164696e6720616e6420747261696c696e6720222c2d323134373438333634385d"
+        },
+        {
+          "id": 9007199254740991,
+          "title": "MAX",
+          "sortOrder": 2147483647,
+          "hash": "70529e0eafae0bb20cf92650ea9713a763dde4d6e96d93707fa0c64550d7a049",
+          "canonical": "[9007199254740991,\"MAX\",2147483647]",
+          "utf8Hex": "5b393030373139393235343734303939312c224d4158222c323134373438333634375d"
+        }
+      ],
+      "canonical": "[\"6ca96f01e2b2734ffd892351a9a5443a70074896e78ccb2d5eb52f10ed954061\",\"70529e0eafae0bb20cf92650ea9713a763dde4d6e96d93707fa0c64550d7a049\"]",
+      "utf8Hex": "5b2236636139366630316532623237333466666438393233353161396135343433613730303734383936653738636362326435656235326631306564393534303631222c2237303532396530656166616530626232306366393236353065613937313361373633646465346436653936643933373037666130633634353530643761303439225d",
+      "hash": "6ee55f0e30ed97028cf7e75d608045cdcfb692628a1efb74dc131dd75c5fbf3e"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "duplicate-id",
+      "response": {
+        "hash": "c376866008ef9e5f2c5db9dcd05454345ef64c9dd5cbd7ea6cbeee38f797136e",
+        "unchanged": false,
+        "categories": [
+          {
+            "id": 1,
+            "title": "Electronics",
+            "sortOrder": 0,
+            "hash": "d3dbeb79ca77530ca0f8a78652995be938ed5378e1a50f68f5e3870c3b71f95f"
+          },
+          {
+            "id": 1,
+            "title": "Home & Living",
+            "sortOrder": 0,
+            "hash": "ff20ce11cc041498dde93201fb744cb1b6dd0d488188f49466d3f6e91825fb79"
+          }
+        ]
+      }
+    },
+    {
+      "name": "out-of-order",
+      "response": {
+        "hash": "0b4d4cf908f30278183f9e65d15c7b5486ae8f3a753a4b55c7ba2eec9bda4b8b",
+        "unchanged": false,
+        "categories": [
+          {
+            "id": 2,
+            "title": "Home & Living",
+            "sortOrder": 0,
+            "hash": "66b30003b42853b8ba1fe4a1f667d7d7262879189d59e7fc451697c807db44cd"
+          },
+          {
+            "id": 1,
+            "title": "Electronics",
+            "sortOrder": 0,
+            "hash": "d3dbeb79ca77530ca0f8a78652995be938ed5378e1a50f68f5e3870c3b71f95f"
+          }
+        ]
+      }
+    },
+    {
+      "name": "bad-id-type",
+      "response": {
+        "hash": "6ece4a7383a0e70d2d5e281d9e73c66eb878f47b9e3820fce0c8e55863845423",
+        "unchanged": false,
+        "categories": [
+          {
+            "id": "1",
+            "title": "Electronics",
+            "sortOrder": 0,
+            "hash": "d3dbeb79ca77530ca0f8a78652995be938ed5378e1a50f68f5e3870c3b71f95f"
+          }
+        ]
+      }
+    },
+    {
+      "name": "fraction-id",
+      "response": {
+        "hash": "6ece4a7383a0e70d2d5e281d9e73c66eb878f47b9e3820fce0c8e55863845423",
+        "unchanged": false,
+        "categories": [
+          {
+            "id": 1.5,
+            "title": "Electronics",
+            "sortOrder": 0,
+            "hash": "d3dbeb79ca77530ca0f8a78652995be938ed5378e1a50f68f5e3870c3b71f95f"
+          }
+        ]
+      }
+    },
+    {
+      "name": "unsafe-id",
+      "response": {
+        "hash": "6ece4a7383a0e70d2d5e281d9e73c66eb878f47b9e3820fce0c8e55863845423",
+        "unchanged": false,
+        "categories": [
+          {
+            "id": 9007199254740992,
+            "title": "Electronics",
+            "sortOrder": 0,
+            "hash": "d3dbeb79ca77530ca0f8a78652995be938ed5378e1a50f68f5e3870c3b71f95f"
+          }
+        ]
+      }
+    },
+    {
+      "name": "bad-order-type",
+      "response": {
+        "hash": "6ece4a7383a0e70d2d5e281d9e73c66eb878f47b9e3820fce0c8e55863845423",
+        "unchanged": false,
+        "categories": [
+          {
+            "id": 1,
+            "title": "Electronics",
+            "sortOrder": "0",
+            "hash": "d3dbeb79ca77530ca0f8a78652995be938ed5378e1a50f68f5e3870c3b71f95f"
+          }
+        ]
+      }
+    },
+    {
+      "name": "fraction-order",
+      "response": {
+        "hash": "6ece4a7383a0e70d2d5e281d9e73c66eb878f47b9e3820fce0c8e55863845423",
+        "unchanged": false,
+        "categories": [
+          {
+            "id": 1,
+            "title": "Electronics",
+            "sortOrder": 0.5,
+            "hash": "d3dbeb79ca77530ca0f8a78652995be938ed5378e1a50f68f5e3870c3b71f95f"
+          }
+        ]
+      }
+    },
+    {
+      "name": "overflow-order",
+      "response": {
+        "hash": "6ece4a7383a0e70d2d5e281d9e73c66eb878f47b9e3820fce0c8e55863845423",
+        "unchanged": false,
+        "categories": [
+          {
+            "id": 1,
+            "title": "Electronics",
+            "sortOrder": 2147483648,
+            "hash": "d3dbeb79ca77530ca0f8a78652995be938ed5378e1a50f68f5e3870c3b71f95f"
+          }
+        ]
+      }
+    },
+    {
+      "name": "unpaired-surrogate",
+      "response": {
+        "hash": "6ece4a7383a0e70d2d5e281d9e73c66eb878f47b9e3820fce0c8e55863845423",
+        "unchanged": false,
+        "categories": [
+          {
+            "id": 1,
+            "title": "\ud800",
+            "sortOrder": 0,
+            "hash": "d3dbeb79ca77530ca0f8a78652995be938ed5378e1a50f68f5e3870c3b71f95f"
+          }
+        ]
+      }
+    },
+    {
+      "name": "corrupt-record-hash",
+      "response": {
+        "hash": "a1b93e4c095824efec3a2d5c5fe52d21f876ba16c57a13fd1b3931a7eb22a218",
+        "unchanged": false,
+        "categories": [
+          {
+            "id": 1,
+            "title": "Electronics",
+            "sortOrder": 0,
+            "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        ]
+      }
+    },
+    {
+      "name": "corrupt-snapshot-hash",
+      "response": {
+        "hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "unchanged": false,
+        "categories": [
+          {
+            "id": 1,
+            "title": "Electronics",
+            "sortOrder": 0,
+            "hash": "d3dbeb79ca77530ca0f8a78652995be938ed5378e1a50f68f5e3870c3b71f95f"
+          },
+          {
+            "id": 2,
+            "title": "Home & Living",
+            "sortOrder": 0,
+            "hash": "66b30003b42853b8ba1fe4a1f667d7d7262879189d59e7fc451697c807db44cd"
+          },
+          {
+            "id": 3,
+            "title": "Accessories",
+            "sortOrder": 4,
+            "hash": "d13c0a9f8a783c9735c2e242b20372ac59bb8c95d8e8f33ea3fffdfb74cdb376"
+          }
+        ]
+      }
+    },
+    {
+      "name": "missing-categories",
+      "response": {
+        "hash": "988cd7639775654c70985f321c8fcc3a4720fb685de1c8d894b7a19d34e745db",
+        "unchanged": false
+      }
+    },
+    {
+      "name": "extra-response-field",
+      "response": {
+        "hash": "988cd7639775654c70985f321c8fcc3a4720fb685de1c8d894b7a19d34e745db",
+        "unchanged": false,
+        "categories": [
+          {
+            "id": 1,
+            "title": "Electronics",
+            "sortOrder": 0,
+            "hash": "d3dbeb79ca77530ca0f8a78652995be938ed5378e1a50f68f5e3870c3b71f95f"
+          },
+          {
+            "id": 2,
+            "title": "Home & Living",
+            "sortOrder": 0,
+            "hash": "66b30003b42853b8ba1fe4a1f667d7d7262879189d59e7fc451697c807db44cd"
+          },
+          {
+            "id": 3,
+            "title": "Accessories",
+            "sortOrder": 4,
+            "hash": "d13c0a9f8a783c9735c2e242b20372ac59bb8c95d8e8f33ea3fffdfb74cdb376"
+          }
+        ],
+        "trusted": true
+      }
+    },
+    {
+      "name": "extra-record-field",
+      "response": {
+        "hash": "6ece4a7383a0e70d2d5e281d9e73c66eb878f47b9e3820fce0c8e55863845423",
+        "unchanged": false,
+        "categories": [
+          {
+            "id": 1,
+            "title": "Electronics",
+            "sortOrder": 0,
+            "hash": "d3dbeb79ca77530ca0f8a78652995be938ed5378e1a50f68f5e3870c3b71f95f",
+            "admin": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "unchanged-with-categories",
+      "response": {
+        "hash": "988cd7639775654c70985f321c8fcc3a4720fb685de1c8d894b7a19d34e745db",
+        "unchanged": true,
+        "categories": []
+      }
+    },
+    {
+      "name": "empty-with-wrong-hash",
+      "response": {
+        "hash": "988cd7639775654c70985f321c8fcc3a4720fb685de1c8d894b7a19d34e745db",
+        "unchanged": false,
+        "categories": []
+      }
+    }
+  ]
+}

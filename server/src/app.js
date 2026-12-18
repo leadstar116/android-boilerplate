@@ -4,6 +4,7 @@ const { rateLimit }=require('express-rate-limit');
 const fs=require('node:fs');
 const path=require('node:path');
 const { categoryRecord,sha256 }=require('./db');
+const {snapshotHash}=require('./categoryHash');
 const { hashPassword,verifyPassword,newSession,authenticate }=require('./auth');
 const validId=v=>typeof v==='string'&&/^\d+$/.test(v)&&Number.isSafeInteger(Number(v))&&Number(v)>0;
 const run=fn=>(req,res,next)=>Promise.resolve().then(()=>fn(req,res,next)).catch(next);
@@ -29,7 +30,7 @@ function createApp(db,{screenFile=path.join(__dirname,'..','config','screens.jso
   app.get('/api/v1/health',(req,res)=>res.json({status:'ok',apiVersion:1}));
   app.get('/api/v1/categories',(req,res)=>{
     const categories=db.prepare('SELECT id,title,sort_order FROM categories ORDER BY sort_order,id').all().map(r=>categoryRecord(r.id,r.title,r.sort_order));
-    const hash=sha256(JSON.stringify(categories.map(c=>c.hash)));
+    const hash=snapshotHash(categories);
     if(req.query.hash===hash) return res.json({hash,unchanged:true});
     res.json({hash,unchanged:false,categories});
   });
