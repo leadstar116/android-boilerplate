@@ -10,8 +10,11 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public class AuthControllerTest {
-    private static JSONObject account(){return new JSONObject().put("token","token").put("user",new JSONObject().put("email","a@example.com"));}
-    @Test public void failedVerificationIsUnverifiedAndCanRetry() {
+    private static JSONObject account(){
+        try{return new JSONObject().put("token","token").put("user",new JSONObject().put("email","a@example.com"));}
+        catch(org.json.JSONException error){throw new AssertionError(error);}
+    }
+    @Test public void failedVerificationIsUnverifiedAndCanRetry() throws Exception {
         List<AuthState> states=new ArrayList<>();
         @SuppressWarnings("unchecked") ScreenLoader.Callback<AuthRepository.Verification>[] verify=new ScreenLoader.Callback[2];
         final int[] calls={0};

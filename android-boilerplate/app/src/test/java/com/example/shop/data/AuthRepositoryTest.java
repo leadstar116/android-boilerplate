@@ -16,14 +16,14 @@ public class AuthRepositoryTest {
     private static final class FakeTransport implements AuthRepository.Transport {
         boolean unauthorized,offline,revokeFails,badProfile;
         int revokeCalls,profileCalls;
-        public JSONObject signIn(String e,String p,boolean r){return new JSONObject().put("token","token").put("expiresAt",System.currentTimeMillis()+3600000).put("user",new JSONObject().put("email",e));}
+        public JSONObject signIn(String e,String p,boolean r) throws Exception{return new JSONObject().put("token","token").put("expiresAt",System.currentTimeMillis()+3600000).put("user",new JSONObject().put("email",e));}
         public JSONObject profile(String token) throws Exception{
             profileCalls++;if(unauthorized)throw new AuthRepository.Unauthorized();if(offline)throw new IOException("offline");
             return badProfile?new JSONObject():new JSONObject().put("user",new JSONObject().put("email","a@example.com"));
         }
         public void revoke(String token) throws Exception{revokeCalls++;if(revokeFails)throw new IOException("offline");}
     }
-    private static JSONObject session(){return new JSONObject().put("token","token").put("user",new JSONObject().put("email","a@example.com"));}
+    private static JSONObject session() throws Exception{return new JSONObject().put("token","token").put("user",new JSONObject().put("email","a@example.com"));}
     @Test public void unauthorizedExpiresButOfflinePreservesLocalSession() throws Exception {
         MemoryStore store=new MemoryStore();store.saved=session();FakeTransport api=new FakeTransport();AuthRepository repository=new AuthRepository(api,store);
         api.offline=true;
