@@ -2,7 +2,7 @@ package com.example.shop.presentation;
 
 import com.example.shop.update.ScreenManifest;
 import org.junit.Test;
-import java.io.IOException;
+import com.example.shop.network.NetworkFailure;
 import java.util.ArrayList;
 import java.util.List;
 import static org.junit.Assert.*;
@@ -17,7 +17,7 @@ public class RemoteControllerTest {
             public Cancellable refresh(ScreenLoader.Callback<ScreenManifest> done){refresh[0]=done;return ()->{};}
         };
         RemoteController controller=new RemoteController(port,states::add);
-        controller.start();refresh[0].done(null,new IOException("offline"));
+        controller.start();refresh[0].done(null,new NetworkFailure(NetworkFailure.Kind.OFFLINE,"Connection unavailable"));
         ScreenState<ScreenManifest> last=states.get(states.size()-1);
         assertEquals(ScreenState.Kind.OFFLINE,last.kind);assertSame(saved,last.data);
         controller.close();
@@ -42,7 +42,7 @@ public class RemoteControllerTest {
             public Cancellable cached(ScreenLoader.Callback<ScreenManifest> done){callbacks[0]=done;return ()->{};}
             public Cancellable refresh(ScreenLoader.Callback<ScreenManifest> done){callbacks[1]=done;return ()->{};}
         },states::add);
-        controller.start();callbacks[1].done(null,new IOException("offline"));callbacks[0].done(saved,null);
+        controller.start();callbacks[1].done(null,new NetworkFailure(NetworkFailure.Kind.OFFLINE,"Connection unavailable"));callbacks[0].done(saved,null);
         ScreenState<ScreenManifest> last=states.get(states.size()-1);
         assertEquals(ScreenState.Kind.OFFLINE,last.kind);assertSame(saved,last.data);
     }

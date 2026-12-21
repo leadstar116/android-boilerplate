@@ -119,8 +119,7 @@ public final class CatalogActivity extends AppActivity {
         if(screen.kind==ScreenState.Kind.LOADING)message=getString(R.string.loading_more);
         else if(screen.kind==ScreenState.Kind.EMPTY)message=getString(R.string.no_matching_products);
         else if(screen.kind==ScreenState.Kind.CONTENT&&!hasMore)message=getString(R.string.end_of_results);
-        else if(screen.kind==ScreenState.Kind.ERROR)message=getString(R.string.product_load_error);
-        stateView.show(screen.kind,message);
+        stateView.show(screen.kind,message,screen.failure);
         if((screen.kind==ScreenState.Kind.CONTENT||screen.kind==ScreenState.Kind.EMPTY)&&pendingScroll!=null){
             if(ScrollRestoration.needsMore(pendingScrollIndex,adapter.size(),hasMore)){controller.next();return;}
             manager.onRestoreInstanceState(pendingScroll);pendingScroll=null;pendingScrollIndex=-1;

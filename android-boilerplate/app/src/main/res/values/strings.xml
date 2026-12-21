@@ -50,6 +50,12 @@
     <string name="invalid_password">Use 8–128 characters</string>
     <string name="please_wait">Please wait…</string>
     <string name="connection_retry">Could not connect. Try again.</string>
+    <string name="request_timeout">The request took too long. Try again.</string>
+    <string name="request_rate_limited">Too many requests. Try again shortly.</string>
+    <string name="secure_connection_error">Secure connection failed. Try again later.</string>
+    <string name="invalid_server_response">The response could not be used. Try again.</string>
+    <string name="request_busy">The app is busy. Try again shortly.</string>
+    <string name="local_request_error">The request could not be completed. Try again.</string>
     <string name="your_account">Your account</string>
     <string name="log_out">Log out</string>
     <string name="local_logout">Logged out locally; server could not be reached.</string>

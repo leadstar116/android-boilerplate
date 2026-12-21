@@ -25,7 +25,7 @@ public abstract class AppActivity extends Activity {
     protected int accent;
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
-        services=((ShopApplication)getApplication()).services();tasks=new TaskScope(services.io());navigator=new AppNavigator(this);accent=services.theme().accent();
+        services=((ShopApplication)getApplication()).services();tasks=new TaskScope(services.io(),services.deadlines());navigator=new AppNavigator(this);accent=services.theme().accent();
         getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(Color.WHITE);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|(android.os.Build.VERSION.SDK_INT>=26?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0));
     }
@@ -63,6 +63,9 @@ public abstract class AppActivity extends Activity {
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));return content;
     }
     protected void open(Class<? extends Activity> activity){navigator.open(activity);}
-    protected void showError(Exception error){Toast.makeText(this,error instanceof com.example.shop.network.ApiClient.ApiException?error.getMessage():getString(R.string.unable_to_connect),Toast.LENGTH_LONG).show();}
+    protected void showError(Exception error){
+        com.example.shop.network.NetworkFailure.Kind kind=com.example.shop.presentation.FailureKind.type(error);
+        Toast.makeText(this,getString(StateView.failureText(kind)),Toast.LENGTH_LONG).show();
+    }
     protected void tint(EditText view){view.setBackgroundTintList(ColorStateList.valueOf(accent));}
 }

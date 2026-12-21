@@ -3,6 +3,7 @@ package com.example.shop.data;
 import org.json.JSONObject;
 import org.junit.Test;
 import java.io.IOException;
+import com.example.shop.network.NetworkFailure;
 import static org.junit.Assert.*;
 
 public class AuthRepositoryTest {
@@ -15,10 +16,11 @@ public class AuthRepositoryTest {
     }
     private static final class FakeTransport implements AuthRepository.Transport {
         boolean unauthorized,offline,revokeFails,badProfile;
+        Exception profileFailure;
         int revokeCalls,profileCalls;
         public JSONObject signIn(String e,String p,boolean r) throws Exception{return new JSONObject().put("token","token").put("expiresAt",System.currentTimeMillis()+3600000).put("user",new JSONObject().put("email",e));}
         public JSONObject profile(String token) throws Exception{
-            profileCalls++;if(unauthorized)throw new AuthRepository.Unauthorized();if(offline)throw new IOException("offline");
+            profileCalls++;if(unauthorized)throw new AuthRepository.Unauthorized();if(profileFailure!=null)throw profileFailure;if(offline)throw new IOException("offline");
             return badProfile?new JSONObject():new JSONObject().put("user",new JSONObject().put("email","a@example.com"));
         }
         public void revoke(String token) throws Exception{revokeCalls++;if(revokeFails)throw new IOException("offline");}
@@ -65,5 +67,15 @@ public class AuthRepositoryTest {
         MemoryStore store=new MemoryStore();store.saved=session();FakeTransport api=new FakeTransport();api.badProfile=true;
         try{new AuthRepository(api,store).verify();fail();}catch(IllegalStateException expected){}
         assertNotNull(store.saved);
+    }
+    @Test public void timeoutAndServerFailureDoNotClearSavedSession() throws Exception {
+        MemoryStore store=new MemoryStore();store.saved=session();FakeTransport api=new FakeTransport();
+        AuthRepository repository=new AuthRepository(api,store);
+        for(NetworkFailure.Kind kind:new NetworkFailure.Kind[]{NetworkFailure.Kind.TIMEOUT,NetworkFailure.Kind.HTTP,NetworkFailure.Kind.TLS}){
+            api.profileFailure=new NetworkFailure(kind,"safe failure");
+            try{repository.verify();fail();}catch(NetworkFailure expected){assertEquals(kind,expected.kind);}
+            assertNotNull(store.saved);
+        }
+        assertEquals(3,api.profileCalls);
     }
 }

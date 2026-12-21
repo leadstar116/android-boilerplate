@@ -6,6 +6,7 @@ import com.example.shop.network.ApiClient;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 
 /** Small application-owned dependency container; repositories receive their dependencies explicitly. */
 public final class AppServices {
@@ -15,8 +16,12 @@ public final class AppServices {
     private final ScreenRepository screens;
     private final ThemePreferences theme;
     private final ThreadPoolExecutor io=new ThreadPoolExecutor(3,4,30,TimeUnit.SECONDS,new ArrayBlockingQueue<>(32));
+    private final ScheduledThreadPoolExecutor deadlines=new ScheduledThreadPoolExecutor(1,r->{
+        Thread thread=new Thread(r,"shop-network-deadline");thread.setDaemon(true);return thread;
+    });
     public AppServices(Context context,String baseUrl){
-        api=new ApiClient(baseUrl);
+        deadlines.setRemoveOnCancelPolicy(true);
+        api=new ApiClient(baseUrl,deadlines);
         catalog=new CatalogRepository(api,new CategoryStore(context));
         auth=new AuthRepository(api,new SessionStore(context));
         screens=new ScreenRepository(context,api);
@@ -29,4 +34,6 @@ public final class AppServices {
     public ScreenRepository screens(){return screens;}
     public ThemePreferences theme(){return theme;}
     public ThreadPoolExecutor io(){return io;}
+    public ScheduledThreadPoolExecutor deadlines(){return deadlines;}
+    public void close(){io.shutdownNow();deadlines.shutdownNow();}
 }

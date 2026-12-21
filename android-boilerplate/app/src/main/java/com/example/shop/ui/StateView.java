@@ -7,6 +7,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import com.example.shop.R;
 import com.example.shop.presentation.ScreenState;
+import com.example.shop.network.NetworkFailure;
 
 /** Shared loading/empty/error/offline affordance for Activity content. */
 final class StateView extends LinearLayout {
@@ -20,13 +21,27 @@ final class StateView extends LinearLayout {
         addView(retry,new LayoutParams(-1,-2));retry.setVisibility(View.GONE);
         setVisibility(View.GONE);
     }
-    void show(ScreenState.Kind state,String contentMessage){
+    static int failureText(NetworkFailure.Kind kind){
+        if(kind==null)return R.string.connection_retry;
+        switch(kind){
+            case OFFLINE:return R.string.offline_retry;
+            case TIMEOUT:return R.string.request_timeout;
+            case RATE_LIMIT:return R.string.request_rate_limited;
+            case TLS:return R.string.secure_connection_error;
+            case PROTOCOL:case BODY_LIMIT:return R.string.invalid_server_response;
+            case QUEUE:return R.string.request_busy;
+            case LOCAL:return R.string.local_request_error;
+            default:return R.string.connection_retry;
+        }
+    }
+    void show(ScreenState.Kind state,String contentMessage){show(state,contentMessage,null);}
+    void show(ScreenState.Kind state,String contentMessage,NetworkFailure.Kind failure){
         int defaultText;
         switch(state){
             case LOADING:defaultText=R.string.loading_products;break;
             case EMPTY:defaultText=R.string.no_matching_products;break;
             case OFFLINE:defaultText=R.string.offline_retry;break;
-            case ERROR:defaultText=R.string.connection_retry;break;
+            case ERROR:defaultText=failureText(failure);break;
             default:defaultText=0;
         }
         String text=contentMessage!=null?contentMessage:defaultText==0?"":getContext().getString(defaultText);

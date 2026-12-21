@@ -4,7 +4,7 @@ import com.example.shop.data.AuthRepository;
 import com.example.shop.data.SessionAccess;
 import org.json.JSONObject;
 import org.junit.Test;
-import java.io.IOException;
+import com.example.shop.network.NetworkFailure;
 import java.util.ArrayList;
 import java.util.List;
 import static org.junit.Assert.*;
@@ -26,7 +26,7 @@ public class AuthControllerTest {
             public Cancellable retryRevocation(ScreenLoader.Callback<AuthRepository.Logout> done){return ()->{};}
         },states::add);
         controller.start();assertEquals(AuthState.Kind.UNVERIFIED,states.get(states.size()-1).kind);
-        verify[0].done(null,new IOException("offline"));
+        verify[0].done(null,new NetworkFailure(NetworkFailure.Kind.OFFLINE,"Connection unavailable"));
         AuthState offline=states.get(states.size()-1);
         assertEquals(AuthState.Kind.OFFLINE,offline.kind);assertNotNull(offline.user);assertTrue(controller.canRetry());
         for(AuthState state:states)assertNotEquals(AuthState.Kind.VALID,state.kind);

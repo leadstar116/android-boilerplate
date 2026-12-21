@@ -37,11 +37,11 @@ public final class RemoteController {
         requests.attach("refresh",ticket,port.refresh((fresh,error)->{
             if(!requests.complete("refresh",ticket))return;
             if(error!=null){
-                lastError=error.getMessage();
+                lastError=null;
                 refreshState=FailureKind.offline(error)?ScreenState.Kind.OFFLINE:ScreenState.Kind.ERROR;
-                view.render(refreshState==ScreenState.Kind.OFFLINE?ScreenState.offline(current,lastError):ScreenState.error(current,lastError));return;
+                view.render(refreshState==ScreenState.Kind.OFFLINE?ScreenState.offline(current,lastError,FailureKind.type(error)):ScreenState.error(current,lastError,FailureKind.type(error)));return;
             }
-            if(fresh==null){lastError="Invalid screen response";refreshState=ScreenState.Kind.ERROR;
+            if(fresh==null){lastError=null;refreshState=ScreenState.Kind.ERROR;
                 view.render(ScreenState.error(current,lastError));return;}
             current=fresh;lastError=null;refreshState=ScreenState.Kind.CONTENT;view.render(ScreenState.content(current));
         }));

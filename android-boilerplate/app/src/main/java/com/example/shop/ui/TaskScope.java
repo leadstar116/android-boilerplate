@@ -2,42 +2,105 @@ package com.example.shop.ui;
 
 import android.os.Handler;
 import android.os.Looper;
-import java.util.*;
-import java.util.concurrent.*;
+import com.example.shop.network.ApiClient;
+import com.example.shop.network.NetworkFailure;
+import com.example.shop.network.RequestContext;
 import com.example.shop.presentation.Cancellable;
 import com.example.shop.presentation.ScreenLoader;
+import java.util.Set;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.ConcurrentHashMap;
 
+/** Activity lifetime: queue deadline, active connection cancellation and one terminal callback. */
 final class TaskScope {
-    interface Result<T>{void accept(T value);}
+    interface Dispatcher {void post(Runnable task);void clear();}
+    private static final class AndroidDispatcher implements Dispatcher {
+        final Handler handler=new Handler(Looper.getMainLooper());
+        public void post(Runnable task){handler.post(task);}
+        public void clear(){handler.removeCallbacksAndMessages(null);}
+    }
     private final ThreadPoolExecutor executor;
-    private final Handler main=new Handler(Looper.getMainLooper());
-    private final Set<FutureTask<?>> tasks=new HashSet<>();
-    private boolean closed;
-    TaskScope(ThreadPoolExecutor executor){this.executor=executor;}
-    <T> Future<?> run(Callable<T> call,Result<T> success,Result<Exception> failure){
-        if(closed)return null;
-        FutureTask<T> task=new FutureTask<T>(call){
-            @Override protected void done(){
-                main.post(()->{
-                    tasks.remove(this);
-                    if(closed||isCancelled())return;
-                    try{success.accept(get());}
-                    catch(ExecutionException e){
-                        Throwable cause=e.getCause();
-                        failure.accept(cause instanceof Exception?(Exception)cause:new Exception(cause));
-                    }catch(InterruptedException e){Thread.currentThread().interrupt();}
-                    catch(CancellationException ignored){}
-                });
+    private final ScheduledExecutorService scheduler;
+    private final Dispatcher main;
+    private final long budgetMillis;
+    private final Set<Work<?>> tasks=Collections.newSetFromMap(new ConcurrentHashMap<Work<?>,Boolean>());
+    private volatile boolean closed;
+    TaskScope(ThreadPoolExecutor executor,ScheduledExecutorService scheduler){this(executor,scheduler,new AndroidDispatcher(),ApiClient.DEADLINE_MILLIS);}
+    TaskScope(ThreadPoolExecutor executor,ScheduledExecutorService scheduler,Dispatcher main,long budgetMillis){
+        if(budgetMillis<=0||budgetMillis>ApiClient.DEADLINE_MILLIS)throw new IllegalArgumentException("Invalid deadline");
+        this.executor=executor;this.scheduler=scheduler;this.main=main;this.budgetMillis=budgetMillis;
+    }
+    private final class Work<T> implements Cancellable {
+        final RequestContext context=new RequestContext(RequestContext.SYSTEM,budgetMillis);
+        final ScreenLoader.Callback<T> callback;
+        final FutureTask<T> future;
+        final AtomicBoolean terminal=new AtomicBoolean();
+        volatile boolean cancelled;
+        ScheduledFuture<?> alarm;
+        Work(Callable<T> call,ScreenLoader.Callback<T> callback){
+            this.callback=callback;
+            future=new FutureTask<T>(()->{
+                context.enter();
+                try{context.check();return call.call();}
+                finally{context.leave();}
+            }){
+                @Override protected void done(){complete();}
+            };
+        }
+        void start(){
+            tasks.add(this);
+            try{
+                alarm=scheduler.schedule(()->{
+                    if(context.expire()){
+                        future.cancel(true);executor.remove(future);
+                        deliver(null,new NetworkFailure(NetworkFailure.Kind.TIMEOUT,"Request timed out"));
+                    }
+                },budgetMillis,TimeUnit.MILLISECONDS);
+                executor.execute(future);
+            }catch(RejectedExecutionException error){
+                if(alarm!=null)alarm.cancel(false);
+                context.finish();future.cancel(false);tasks.remove(this);
+                deliver(null,new NetworkFailure(NetworkFailure.Kind.QUEUE,"Please retry shortly"));
             }
-        };
-        tasks.add(task);
-        try{executor.execute(task);}catch(RejectedExecutionException e){tasks.remove(task);main.post(()->{if(!closed)failure.accept(e);});}
-        return task;
+        }
+        void complete(){
+            tasks.remove(this);if(alarm!=null)alarm.cancel(false);
+            try{
+                if(future.isCancelled())return;
+                T value=future.get();
+                if(context.isExpired())deliver(null,new NetworkFailure(NetworkFailure.Kind.TIMEOUT,"Request timed out"));
+                else deliver(value,null);
+            }catch(ExecutionException error){
+                Throwable cause=error.getCause();
+                deliver(null,cause instanceof Exception?(Exception)cause:new Exception(cause));
+            }catch(InterruptedException error){Thread.currentThread().interrupt();}
+            catch(CancellationException ignored){}
+            finally{context.finish();}
+        }
+        void deliver(T value,Exception error){
+            if(!terminal.compareAndSet(false,true))return;
+            main.post(()->{if(!closed&&!cancelled&&!context.isCancelled())callback.done(value,error);});
+        }
+        @Override public void cancel(){
+            cancelled=true;
+            context.cancel();future.cancel(true);executor.remove(future);
+            if(alarm!=null)alarm.cancel(false);tasks.remove(this);
+        }
     }
-    <T> Cancellable call(Callable<T> call,ScreenLoader.Callback<T> callback){
-        Future<?> future=run(call,value->callback.done(value,null),error->callback.done(null,error));
-        return ()->cancel(future);
+    synchronized <T> Cancellable call(Callable<T> call,ScreenLoader.Callback<T> callback){
+        if(closed)return ()->{};
+        Work<T> work=new Work<>(call,callback);work.start();return work;
     }
-    void cancel(Future<?> task){if(task!=null){task.cancel(true);if(task instanceof Runnable)executor.remove((Runnable)task);}}
-    void close(){closed=true;for(FutureTask<?> task:new ArrayList<>(tasks))cancel(task);tasks.clear();main.removeCallbacksAndMessages(null);}
+    synchronized void close(){closed=true;for(Work<?> task:new ArrayList<>(tasks))task.cancel();main.clear();}
 }

@@ -32,8 +32,7 @@ public final class ProductDetailActivity extends AppActivity {
             }
             fill(content,stateView);
         }
-        stateView.show(state.kind,state.kind==ScreenState.Kind.LOADING?getString(R.string.loading_product):
-            state.kind==ScreenState.Kind.ERROR?getString(R.string.detail_load_error):null);
+        stateView.show(state.kind,state.kind==ScreenState.Kind.LOADING?getString(R.string.loading_product):null,state.failure);
     }
     private void render(Product product){
         content.removeAllViews();

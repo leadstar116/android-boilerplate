@@ -21,7 +21,7 @@ public final class ScreenLoader<T> {
         view.render(ScreenState.loading(current));
         requests.attach("screen",ticket,source.load(key,(value,error)->{
             if(!requests.complete("screen",ticket))return;
-            if(error!=null){view.render(FailureKind.offline(error)?ScreenState.offline(current,error.getMessage()):ScreenState.error(current,error.getMessage()));return;}
+            if(error!=null){view.render(FailureKind.offline(error)?ScreenState.offline(current,null,FailureKind.type(error)):ScreenState.error(current,null,FailureKind.type(error)));return;}
             current=value;
             currentKey=key;
             view.render(value==null?ScreenState.empty(null):ScreenState.content(value));

@@ -38,7 +38,7 @@ public final class RemoteActivity extends AppActivity {
         else if(state.kind==ScreenState.Kind.CONTENT)message=getString(R.string.content_updated);
         else if(state.kind==ScreenState.Kind.OFFLINE||state.kind==ScreenState.Kind.ERROR)
             message=getString(state.data==null?R.string.pages_load_error:R.string.using_saved_pages);
-        stateView.show(state.kind,message);
+        stateView.show(state.kind,message,state.failure);
     }
     private void render(ScreenManifest manifest){
         content.removeAllViews();

@@ -1,7 +1,7 @@
 package com.example.shop.presentation;
 
 import org.junit.Test;
-import java.io.IOException;
+import com.example.shop.network.NetworkFailure;
 import java.util.ArrayList;
 import java.util.List;
 import static org.junit.Assert.*;
@@ -26,7 +26,7 @@ public class ScreenLoaderTest {
         final int[] calls={0};
         ScreenLoader<String> loader=new ScreenLoader<>((key,done)->{callbacks[calls[0]++]=done;return ()->{};},states::add);
         loader.load("first");callbacks[0].done("saved",null);
-        loader.load("first");callbacks[1].done(null,new IOException("offline"));
+        loader.load("first");callbacks[1].done(null,new NetworkFailure(NetworkFailure.Kind.OFFLINE,"Connection unavailable"));
         assertEquals(ScreenState.Kind.OFFLINE,states.get(states.size()-1).kind);
         assertEquals("saved",states.get(states.size()-1).data);
     }
@@ -50,6 +50,6 @@ public class ScreenLoaderTest {
         loader.load("a");assertEquals("A",states.get(states.size()-1).data);
         callbacks[1].done("A2",null);
         loader.load("b");assertNull(states.get(states.size()-1).data);
-        callbacks[2].done(null,new IOException("offline"));assertNull(states.get(states.size()-1).data);
+        callbacks[2].done(null,new NetworkFailure(NetworkFailure.Kind.OFFLINE,"Connection unavailable"));assertNull(states.get(states.size()-1).data);
     }
 }

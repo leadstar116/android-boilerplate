@@ -1,0 +1,87 @@
+package com.example.shop.ui;
+
+import com.example.shop.network.NetworkFailure;
+import com.example.shop.network.RequestContext;
+import com.example.shop.presentation.Cancellable;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import static org.junit.Assert.*;
+
+public final class TaskScopeTest {
+    private ThreadPoolExecutor io;private ScheduledThreadPoolExecutor timer;private Dispatcher main;
+    private static final class Dispatcher implements TaskScope.Dispatcher {
+        final LinkedBlockingQueue<Runnable> callbacks=new LinkedBlockingQueue<>();
+        public void post(Runnable task){callbacks.add(task);}
+        public void clear(){callbacks.clear();}
+        void next() throws Exception{Runnable call=callbacks.poll(2,TimeUnit.SECONDS);assertNotNull(call);call.run();}
+    }
+    @Before public void start(){
+        io=new ThreadPoolExecutor(1,1,0,TimeUnit.SECONDS,new ArrayBlockingQueue<>(1));
+        timer=new ScheduledThreadPoolExecutor(1);timer.setRemoveOnCancelPolicy(true);main=new Dispatcher();
+    }
+    @After public void stop(){io.shutdownNow();timer.shutdownNow();}
+    @Test public void saturationReturnsTypedQueueFailureAndNeverRunsOnCaller() throws Exception{
+        TaskScope scope=new TaskScope(io,timer,main,2_000);
+        CountDownLatch started=new CountDownLatch(1),release=new CountDownLatch(1);
+        scope.call(()->{started.countDown();release.await();return 1;},(value,error)->{});
+        assertTrue(started.await(1,TimeUnit.SECONDS));
+        scope.call(()->2,(value,error)->{});
+        AtomicReference<Exception> failed=new AtomicReference<>();
+        Thread caller=Thread.currentThread();
+        scope.call(()->{fail("Rejected work ran");return 3;},(value,error)->{
+            assertSame(caller,Thread.currentThread());failed.set(error);
+        });
+        main.next();assertEquals(NetworkFailure.Kind.QUEUE,((NetworkFailure)failed.get()).kind);
+        release.countDown();scope.close();
+    }
+    @Test public void queuedCancellationRemovesWorkAndNoCallback() throws Exception{
+        TaskScope scope=new TaskScope(io,timer,main,2_000);
+        CountDownLatch started=new CountDownLatch(1),release=new CountDownLatch(1);
+        scope.call(()->{started.countDown();release.await();return 1;},(value,error)->{});
+        assertTrue(started.await(1,TimeUnit.SECONDS));
+        AtomicInteger ran=new AtomicInteger(),callbacks=new AtomicInteger();
+        Cancellable queued=scope.call(()->{ran.incrementAndGet();return 2;},(value,error)->callbacks.incrementAndGet());
+        queued.cancel();release.countDown();
+        io.shutdown();assertTrue(io.awaitTermination(1,TimeUnit.SECONDS));
+        while(!main.callbacks.isEmpty())main.next();
+        assertEquals(0,ran.get());assertEquals(0,callbacks.get());scope.close();
+    }
+    @Test public void queuedDeadlineReportsTimeoutAndDoesNotExecute() throws Exception{
+        TaskScope scope=new TaskScope(io,timer,main,100);
+        CountDownLatch started=new CountDownLatch(1),release=new CountDownLatch(1);
+        io.execute(()->{started.countDown();try{release.await();}catch(InterruptedException ignored){Thread.currentThread().interrupt();}});
+        assertTrue(started.await(1,TimeUnit.SECONDS));
+        AtomicInteger ran=new AtomicInteger();AtomicReference<Exception> result=new AtomicReference<>();
+        scope.call(()->{ran.incrementAndGet();return 2;},(value,error)->result.set(error));
+        main.next();
+        assertNotNull(result.get());assertEquals(NetworkFailure.Kind.TIMEOUT,((NetworkFailure)result.get()).kind);
+        release.countDown();io.shutdown();assertTrue(io.awaitTermination(1,TimeUnit.SECONDS));
+        assertEquals(0,ran.get());scope.close();
+    }
+    @Test public void closeCancelsActiveWaitWithoutLateCallback() throws Exception{
+        TaskScope scope=new TaskScope(io,timer,main,2_000);
+        CountDownLatch active=new CountDownLatch(1);AtomicInteger callbacks=new AtomicInteger();
+        scope.call(()->{active.countDown();RequestContext.current().await(1_500);return 1;},
+            (value,error)->callbacks.incrementAndGet());
+        assertTrue(active.await(1,TimeUnit.SECONDS));scope.close();
+        io.shutdown();assertTrue(io.awaitTermination(1,TimeUnit.SECONDS));
+        assertTrue(main.callbacks.isEmpty());assertEquals(0,callbacks.get());
+    }
+    @Test public void cancellationSuppressesCallbackAlreadyPostedToMain() throws Exception{
+        TaskScope scope=new TaskScope(io,timer,main,2_000);
+        AtomicInteger callbacks=new AtomicInteger();
+        Cancellable request=scope.call(()->1,(value,error)->callbacks.incrementAndGet());
+        io.shutdown();assertTrue(io.awaitTermination(1,TimeUnit.SECONDS));
+        request.cancel();main.next();
+        assertEquals(0,callbacks.get());scope.close();
+    }
+}
