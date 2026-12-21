@@ -6,12 +6,11 @@ import android.view.View;
 import android.widget.*;
 import com.example.shop.R;
 import com.example.shop.data.AuthRepository;
-import com.example.shop.data.SessionAccess;
+import com.example.shop.data.AuthUser;
 import com.example.shop.presentation.AuthController;
 import com.example.shop.presentation.AuthState;
 import com.example.shop.presentation.Cancellable;
 import com.example.shop.presentation.ScreenLoader;
-import org.json.JSONObject;
 
 public final class AuthActivity extends AppActivity {
     private LinearLayout content;
@@ -19,29 +18,34 @@ public final class AuthActivity extends AppActivity {
     private boolean register,formVisible;
     private EditText email,password;
     private TextView message;
-    private Button submit,toggle,retryStatus;
+    private Button submit,toggle,retryStatus,resetStatus;
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);root();titleBar(getString(R.string.account));content=scrollContent();register=state!=null&&state.getBoolean("register");
         controller=new AuthController(new AuthController.Port(){
-            @Override public Cancellable current(ScreenLoader.Callback<SessionAccess.Read> done){return tasks.call(services.auth()::current,done);}
+            @Override public Cancellable current(ScreenLoader.Callback<AuthRepository.Local> done){return tasks.call(services.auth()::current,done);}
             @Override public Cancellable verify(ScreenLoader.Callback<AuthRepository.Verification> done){return tasks.call(services.auth()::verify,done);}
-            @Override public Cancellable signIn(String address,String secret,boolean create,ScreenLoader.Callback<JSONObject> done){
+            @Override public Cancellable signIn(String address,String secret,boolean create,ScreenLoader.Callback<AuthUser> done){
                 return tasks.call(()->services.auth().signIn(address,secret,create),done);
             }
             @Override public Cancellable signOut(ScreenLoader.Callback<AuthRepository.Logout> done){return tasks.call(services.auth()::signOut,done);}
             @Override public Cancellable retryRevocation(ScreenLoader.Callback<AuthRepository.Logout> done){return tasks.call(services.auth()::retryRevocation,done);}
+            @Override public Cancellable resetLocal(ScreenLoader.Callback<Boolean> done){return tasks.call(()->{services.auth().resetLocal();return true;},done);}
         },this::renderState);
+        services.drainAuth();
         controller.start();
     }
     private void renderState(AuthState state){
         switch(state.kind){
             case VALID:
                 if(formVisible&&password!=null)password.setText("");
-                formVisible=false;account(state.user,getString(R.string.signed_in),true);return;
+                formVisible=false;account(state.user,getString(state.revocationPending?R.string.signed_in_pending_signout:R.string.signed_in),true,state.revocationPending);return;
             case UNVERIFIED:
-                formVisible=false;account(state.user,getString(R.string.session_unverified),true);return;
+                formVisible=false;account(state.user,getString(R.string.session_unverified),true,state.revocationPending);return;
             case SIGNING_OUT:
-                formVisible=false;account(state.user,getString(R.string.signing_out),false);return;
+                formVisible=false;account(state.user,getString(R.string.signing_out),false,state.revocationPending);return;
+            case REVOKING:
+                if(state.user!=null){formVisible=false;account(state.user,getString(R.string.retrying_signout),false,state.revocationPending);return;}
+                break;
             case CHECKING:
                 formVisible=false;content.removeAllViews();fill(content,text(getString(R.string.checking_account),16,MUTED,false));return;
             case OFFLINE:case ERROR:case LOCAL_STORAGE_ERROR:
@@ -49,7 +53,7 @@ public final class AuthActivity extends AppActivity {
                     formVisible=false;
                     int note=state.kind==AuthState.Kind.OFFLINE?R.string.offline_session:
                         state.kind==AuthState.Kind.LOCAL_STORAGE_ERROR?R.string.session_storage_error:R.string.session_verify_error;
-                    account(state.user,getString(note),true);return;
+                    account(state.user,getString(note),true,state.revocationPending);return;
                 }
                 break;
             default:break;
@@ -64,10 +68,12 @@ public final class AuthActivity extends AppActivity {
         if(!formVisible)form();
         submit.setEnabled(true);toggle.setEnabled(true);
         retryStatus.setVisibility(controller.canRetry()?View.VISIBLE:View.GONE);
+        resetStatus.setVisibility(controller.canResetLocal()?View.VISIBLE:View.GONE);
         switch(state.kind){
             case EXPIRED:message.setText(R.string.session_expired);break;
             case REVOCATION_FAILED:message.setText(R.string.session_revocation_error);break;
             case LOCAL_STORAGE_ERROR:message.setText(R.string.session_storage_error);break;
+            case CAPACITY_ERROR:message.setText(R.string.auth_capacity_error);break;
             case OFFLINE:message.setText(R.string.connection_retry);break;
             case ERROR:message.setText(authError(state.httpStatus));break;
             default:message.setText("");break;
@@ -91,6 +97,7 @@ public final class AuthActivity extends AppActivity {
         toggle=button(getString(register?R.string.already_registered:R.string.create_account),false,()->{register=!register;form();});
         fill(content,submit);space(content,8);fill(content,toggle);
         retryStatus=button(getString(R.string.retry),false,()->controller.retry());fill(content,retryStatus);retryStatus.setVisibility(View.GONE);
+        resetStatus=button(getString(R.string.reset_local_session),false,this::confirmReset);fill(content,resetStatus);resetStatus.setVisibility(View.GONE);
     }
     private void signIn(){
         String address=email.getText().toString().trim(),secret=password.getText().toString();
@@ -98,12 +105,20 @@ public final class AuthActivity extends AppActivity {
         if(secret.length()<8||secret.length()>128){password.setError(getString(R.string.invalid_password));return;}
         controller.signIn(address,secret,register);
     }
-    private void account(JSONObject user,String note,boolean allowLogout){
+    private void account(AuthUser user,String note,boolean allowLogout,boolean pending){
         content.removeAllViews();fill(content,text(getString(R.string.your_account),24,INK,true));space(content,12);
-        fill(content,text(user==null?"":user.optString("email"),16,INK,false));space(content,8);
+        fill(content,text(user==null?"":user.email,16,INK,false));space(content,8);
         fill(content,text(note,14,MUTED,false));space(content,20);
         if(controller.canRetry()){fill(content,button(getString(R.string.retry),false,()->controller.retry()));space(content,8);}
+        else if(pending){fill(content,button(getString(R.string.retry_pending_signout),false,()->controller.retryPending()));space(content,8);}
+        if(controller.canResetLocal()){fill(content,button(getString(R.string.reset_local_session),false,this::confirmReset));space(content,8);}
         if(allowLogout)fill(content,button(getString(R.string.log_out),true,()->controller.signOut()));
+    }
+    private void confirmReset(){
+        new android.app.AlertDialog.Builder(this).setTitle(R.string.reset_local_session)
+            .setMessage(R.string.reset_local_session_warning)
+            .setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton(R.string.reset_local_session,(dialog,which)->controller.resetLocal()).show();
     }
     @Override protected void onSaveInstanceState(Bundle state){state.putBoolean("register",register);super.onSaveInstanceState(state);}
     @Override protected void onDestroy(){controller.close();super.onDestroy();}

@@ -7,6 +7,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Small application-owned dependency container; repositories receive their dependencies explicitly. */
 public final class AppServices {
@@ -22,6 +23,7 @@ public final class AppServices {
     private final ThreadPoolExecutor cleanup=new ThreadPoolExecutor(1,2,30,TimeUnit.SECONDS,new ArrayBlockingQueue<>(32),r->{
         Thread thread=new Thread(r,"shop-network-cleanup");thread.setDaemon(true);return thread;
     });
+    private final AtomicBoolean authDrainQueued=new AtomicBoolean();
     public AppServices(Context context,String baseUrl){
         deadlines.setRemoveOnCancelPolicy(true);
         api=new ApiClient(baseUrl,deadlines,cleanup);
@@ -30,6 +32,12 @@ public final class AppServices {
         screens=new ScreenRepository(context,api);
         theme=new ThemePreferences(context);
         io.allowCoreThreadTimeOut(true);
+        deadlines.scheduleWithFixedDelay(this::drainAuth,0,30,TimeUnit.SECONDS);
+    }
+    public void drainAuth(){
+        if(!authDrainQueued.compareAndSet(false,true))return;
+        try{io.execute(()->{try{auth.drainDue();}catch(Exception ignored){}finally{authDrainQueued.set(false);}});}
+        catch(java.util.concurrent.RejectedExecutionException ignored){authDrainQueued.set(false);}
     }
     public ApiClient api(){return api;}
     public CatalogRepository catalog(){return catalog;}

@@ -41,7 +41,7 @@ The server's returned hash is an equality/change detection field, not a digital 
 | POST | /auth/register | email/password JSON; session + user; 201 |
 | POST | /auth/login | email/password JSON; session + user |
 | GET | /auth/me | Bearer token → user |
-| POST | /auth/logout | Bearer token → 204 and revocation |
+| POST | /auth/logout | Valid-format Bearer token → idempotent 204 for first, repeated, expired or unknown token; malformed/missing → 401; DB failure → 500 |
 
 All endpoints above are under /api/v1. Product list is public; account endpoints use bearer tokens. Error shape is {"error":"message"}. Category ID and cursor are positive integers represented as query strings; nextCursor is the last returned product ID. Prices are integer USD cents. Inputs are bound with prepared statements, including literal title/category substring search. The API sends at most 50 products per call. SQLite indexes support stable cursor ordering and category filtering. For a very large catalog, consider indexed FTS search, query plans, real load testing, and a separately indexed search service when warranted.
 
@@ -59,7 +59,7 @@ All endpoints above are under /api/v1. Product list is public; account endpoints
 
 - Register and login accept normalized email and 8–128-character passwords. scrypt with random salts, constant-time comparison, generic login failure; duplicate registration returns conflict.
 - Random 256-bit opaque server session token; only SHA-256 token hash stored in SQLite. Server validates expiry for each authenticated call, with 7-day expiry and revocation on logout. Expired sessions are cleaned during authentication issuance.
-- Session JSON encrypted in Android Keystore-backed AES/GCM, no backup. Account verification occurs on Account launch; expired/invalid sessions clear locally. Local logout clears before revoke so it works offline; if the server cannot be reached, that server session remains valid until expiry.
+- A single versioned authentication ledger contains the optional session and bounded pending revocations. Android Keystore AES-GCM encrypts the entire record, and AtomicFile commits it as one unit; backup is disabled. The old encrypted preference migrates with the existing key. Local logout atomically removes the active session and queues its token before any remote request. The app retries pending idempotent revocations after launch and on Account entry. A failed remote request leaves the token pending; explicit reset warns that any unresolved server session can last until its seven-day expiry. Saved accounts are unverified until `/auth/me` validates the same user ID and email.
 - Auth rate-limit defaults to 20 attempts per IP per 15 minutes. Production should use a reverse proxy with HTTPS and carefully configured trusted-proxy/rate-limit settings, persistent/distributed abuse controls, account verification and recovery.
 
 ## Extending

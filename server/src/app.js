@@ -82,9 +82,12 @@ function createApp(db,{screenFile=path.join(__dirname,'..','config','screens.jso
     res.json(newSession(db,user));
   }));
   app.get('/api/v1/auth/me',authenticate(db),(req,res)=>res.json({user:req.user}));
-  app.post('/api/v1/auth/logout',authenticate(db),(req,res)=>{
-    db.prepare('DELETE FROM sessions WHERE token_hash=?').run(req.sessionHash);res.status(204).end();
-  });
+  app.post('/api/v1/auth/logout',run((req,res)=>{
+    const auth=req.get('Authorization')||'';
+    if(!/^Bearer [A-Za-z0-9_-]{43}$/.test(auth))return res.status(401).json({error:'Authentication required'});
+    db.prepare('DELETE FROM sessions WHERE token_hash=?').run(sha256(auth.slice(7)));
+    res.status(204).end();
+  }));
   app.use((req,res)=>res.status(404).json({error:'Route not found'}));
   app.use((err,req,res,next)=>{
     if(res.headersSent)return next(err);
