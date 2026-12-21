@@ -25,7 +25,7 @@ const LEGACY_SQL=`
 const V1_SQL='CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL)';
 const CHECKSUM=createHash('sha256').update(LEGACY_SQL+'\n'+V1_SQL).digest('hex');
 function signature(db){
-  return db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name")
+  return db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name")
     .all().map(row=>[row.type,row.name,row.tbl_name,row.sql?.replace(/\s+/g,' ').trim().toLowerCase()]);
 }
 function expected(withLedger){
@@ -50,7 +50,7 @@ function migrate(db,{afterLedger}={}){
     if(rows.length!==1||rows[0].version!==1||rows[0].checksum!==CHECKSUM)throw new Error('SQLite migration ledger mismatch');
     return;
   }
-  const objects=db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").get().n;
+  const objects=db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name NOT GLOB 'sqlite_*'").get().n;
   if(objects)verifySchema(db,false);
   db.transaction(()=>{
     if(!objects)db.exec(LEGACY_SQL);

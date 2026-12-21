@@ -68,3 +68,38 @@ test('future, malformed and drifted schemas fail without modification',()=>{
     }finally{file.cleanup();}
   }
 });
+
+function rawState(db){
+  const records={};
+  for(const table of ['categories','products','users','sessions','metadata','sqliteXcustom']){
+    records[table]=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table)
+      ?db.prepare('SELECT * FROM '+table+' ORDER BY 1').all():null;
+  }
+  return {
+    schema:db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY type,name").all(),
+    version:db.pragma('user_version',{simple:true}),
+    ledger:db.prepare("SELECT name FROM sqlite_master WHERE name='schema_migrations'").get()
+      ?db.prepare('SELECT version,checksum,applied_at FROM schema_migrations').all():null,
+    records
+  };
+}
+test('SQLite-looking user objects reject fresh, legacy and versioned files without changes',()=>{
+  for(const kind of ['fresh','legacy','versioned']){
+    const file=fixture();
+    let db;
+    try{
+      if(kind==='versioned')openDb(file.filename).close();
+      db=new Database(file.filename);
+      if(kind==='legacy')populate(db);
+      db.exec('CREATE TABLE sqliteXcustom(id INTEGER PRIMARY KEY, value TEXT)');
+      db.prepare('INSERT INTO sqliteXcustom VALUES(?,?)').run(5,'keep');
+      const before=rawState(db);
+      let failure;
+      try{openDb(file.filename).close();}catch(error){failure=error;}
+      assert.match(String(failure),/schema/i,kind);
+      const after=rawState(db);
+      assert.deepEqual(after,before,kind);
+      assert.equal(db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'sqlite_autoindex%'").get().n>0,kind!=='fresh');
+    }finally{if(db)db.close();file.cleanup();}
+  }
+});

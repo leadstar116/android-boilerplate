@@ -23,4 +23,11 @@ public class CategoryMergePlanTest {
     @Test(expected=IllegalArgumentException.class) public void duplicateRejected(){
         CategoryMergePlan.compare(Collections.emptyMap(),Arrays.asList(category(1,"A",0,"a"),category(1,"B",0,"b")));
     }
+    @Test public void corruptMatchingIdIsUpdatedAndCorruptAbsentIdIsDeleted(){
+        Category authoritative=category(1,"Restored",0,"valid");
+        CategoryMergePlan plan=CategoryMergePlan.compare(Collections.emptyMap(),
+            new HashSet<>(Arrays.asList(1L,2L)),Collections.singletonList(authoritative));
+        assertEquals(Collections.singletonList(authoritative),plan.upserts);
+        assertEquals(Collections.singletonList(2L),plan.deletes);
+    }
 }
