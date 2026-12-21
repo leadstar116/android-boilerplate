@@ -8,6 +8,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.Assert.*;
 
 public final class RequestContextTest {
@@ -77,5 +80,69 @@ public final class RequestContextTest {
         // The real request worker owns this fallback, exercised in ApiClientTest.
         third.disconnect();assertTrue(third.disconnected.await(1,TimeUnit.SECONDS));
         cleanup.shutdownNow();
+    }
+    @Test public void pausedCleanupCannotInterruptWorkerAfterOwnershipRelease() throws Exception{
+        CountDownLatch submitting=new CountDownLatch(1),resume=new CountDownLatch(1),registered=new CountDownLatch(1);
+        CountDownLatch leave=new CountDownLatch(1),left=new CountDownLatch(1),stopped=new CountDownLatch(1);
+        Executor paused=task->{submitting.countDown();await(resume);task.run();};
+        RequestContext context=new RequestContext(RequestContext.SYSTEM,5_000,paused);
+        Connection connection=new Connection();AtomicBoolean stale=new AtomicBoolean(true);
+        Thread worker=new Thread(()->{
+            context.enter();
+            try{context.connection(connection);}catch(NetworkFailure error){throw new AssertionError(error);}
+            registered.countDown();await(leave);context.leave();context.finish();left.countDown();
+            while(stopped.getCount()>0)Thread.yield();
+            stale.set(Thread.currentThread().isInterrupted());
+        });
+        Thread canceller=new Thread(()->{try{context.cancel();}finally{stopped.countDown();}});
+        try{
+            worker.start();assertTrue(registered.await(1,TimeUnit.SECONDS));
+            canceller.start();assertTrue(submitting.await(1,TimeUnit.SECONDS));
+            leave.countDown();assertTrue(left.await(1,TimeUnit.SECONDS));
+            resume.countDown();canceller.join(1_000);worker.join(1_000);
+            assertFalse(canceller.isAlive());assertFalse(worker.isAlive());assertFalse(stale.get());
+        }finally{leave.countDown();resume.countDown();}
+    }
+    @Test public void cancellationBeforeWorkerEnterIsTypedWithoutStaleInterrupt() throws Exception{
+        RequestContext context=new RequestContext(RequestContext.SYSTEM,2_000);
+        assertTrue(context.cancel());
+        final boolean[] interrupted={true};
+        Thread worker=new Thread(()->{
+            context.enter();
+            try{context.check();fail();}catch(NetworkFailure error){assertEquals(NetworkFailure.Kind.CANCELLED,error.kind);}
+            finally{context.leave();}
+            interrupted[0]=Thread.currentThread().isInterrupted();
+        });
+        worker.start();worker.join(1_000);
+        assertFalse(worker.isAlive());assertFalse(interrupted[0]);
+    }
+    @Test public void releaseDuringPausedCleanupKeepsExactlyOneResourceOwner() throws Exception{
+        CountDownLatch submitting=new CountDownLatch(1),resume=new CountDownLatch(1),released=new CountDownLatch(1);
+        Executor paused=task->{submitting.countDown();await(resume);task.run();};
+        RequestContext context=new RequestContext(RequestContext.SYSTEM,2_000,paused);
+        Connection connection=new Connection();context.connection(connection);
+        Thread canceller=new Thread(context::cancel);canceller.start();
+        assertTrue(submitting.await(1,TimeUnit.SECONDS));
+        AtomicBoolean workerOwns=new AtomicBoolean(true);
+        Thread worker=new Thread(()->{workerOwns.set(context.releaseConnection(connection));released.countDown();});
+        worker.start();assertEquals(1,released.getCount()); // Must wait for dispatch decision.
+        resume.countDown();canceller.join(1_000);worker.join(1_000);
+        assertFalse(workerOwns.get());assertTrue(connection.disconnected.await(1,TimeUnit.SECONDS));
+    }
+    @Test public void injectedInlineExecutorCannotClosePlatformConnectionOnCaller() throws Exception{
+        AtomicReference<Thread> closedOn=new AtomicReference<>();
+        Connection connection=new Connection(){
+            @Override public void disconnect(){closedOn.set(Thread.currentThread());super.disconnect();}
+        };
+        RequestContext context=new RequestContext(RequestContext.SYSTEM,2_000,Runnable::run);
+        context.connection(connection);
+        Thread caller=Thread.currentThread();
+        assertTrue(context.cancel());
+        assertTrue(connection.disconnected.await(1,TimeUnit.SECONDS));
+        assertNotSame(caller,closedOn.get());
+    }
+    private static void await(CountDownLatch latch){
+        try{if(!latch.await(2,TimeUnit.SECONDS))throw new AssertionError("Latch timed out");}
+        catch(InterruptedException error){Thread.currentThread().interrupt();throw new AssertionError(error);}
     }
 }

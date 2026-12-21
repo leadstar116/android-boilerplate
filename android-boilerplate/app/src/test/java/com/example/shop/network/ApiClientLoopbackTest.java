@@ -182,4 +182,28 @@ public final class ApiClientLoopbackTest {
             assertEquals(1,count.get());assertEquals(NetworkFailure.Kind.TIMEOUT,((NetworkFailure)outcome.get()).kind);
         }finally{context.cancel();release.countDown();}
     }
+    @Test public void twoHundredSlowTrickleExpiriesAreAlwaysTypedTimeouts() throws Exception{
+        for(int iteration=0;iteration<200;iteration++){
+            try(LoopbackServer wire=new LoopbackServer();ApiClient transport=new ApiClient("http://127.0.0.1:"+wire.port())){
+                CountDownLatch firstByte=new CountDownLatch(1),release=new CountDownLatch(1);
+                AtomicInteger received=new AtomicInteger();AtomicReference<Exception> outcome=new AtomicReference<>();
+                wire.route("/api/v1/trickle",(request,out)->{
+                    received.incrementAndGet();
+                    out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{".getBytes(StandardCharsets.US_ASCII));
+                    out.flush();firstByte.countDown();release.await(2,TimeUnit.SECONDS);
+                });
+                RequestContext context=new RequestContext(RequestContext.SYSTEM,5_000);
+                Thread worker=new Thread(()->{context.enter();try{transport.get("/api/v1/trickle");}
+                    catch(Exception error){outcome.set(error);}finally{context.leave();}});
+                try{
+                    worker.start();assertTrue("iteration "+iteration,firstByte.await(1,TimeUnit.SECONDS));
+                    assertTrue(context.expire());worker.join(1_000);
+                    assertFalse("blocked worker iteration "+iteration,worker.isAlive());
+                    assertTrue("iteration "+iteration+" outcome "+outcome.get(),outcome.get() instanceof NetworkFailure);
+                    assertEquals("iteration "+iteration,NetworkFailure.Kind.TIMEOUT,((NetworkFailure)outcome.get()).kind);
+                    assertEquals("iteration "+iteration,1,received.get());
+                }finally{release.countDown();context.cancel();worker.join(2_000);}
+            }
+        }
+    }
 }

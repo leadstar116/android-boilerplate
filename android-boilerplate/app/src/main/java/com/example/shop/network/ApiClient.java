@@ -42,6 +42,7 @@ public final class ApiClient implements AutoCloseable {
     private final DoubleSupplier jitter;
     private final ScheduledExecutorService scheduler;
     private final Executor cleanup;
+    private final Runnable beforeOutcome;
     private boolean ownsScheduler;
     public ApiClient(String baseUrl){this(baseUrl,url->(HttpURLConnection)url.openConnection(),RequestContext.SYSTEM,
         (delay,context)->context.await(delay),Math::random,Executors.newSingleThreadScheduledExecutor(r->{
@@ -59,9 +60,13 @@ public final class ApiClient implements AutoCloseable {
     }
     public ApiClient(String baseUrl,ConnectionFactory connections,RequestContext.Clock clock,Waiter waiter,
         DoubleSupplier jitter,ScheduledExecutorService scheduler,Executor cleanup){
+        this(baseUrl,connections,clock,waiter,jitter,scheduler,cleanup,()->{});
+    }
+    ApiClient(String baseUrl,ConnectionFactory connections,RequestContext.Clock clock,Waiter waiter,
+        DoubleSupplier jitter,ScheduledExecutorService scheduler,Executor cleanup,Runnable beforeOutcome){
         if(baseUrl==null||!(baseUrl.startsWith("https://")||baseUrl.startsWith("http://")))throw new IllegalArgumentException("Invalid API base URL");
         this.baseUrl=baseUrl.replaceAll("/+$","");this.connections=connections;this.clock=clock;
-        this.waiter=waiter;this.jitter=jitter;this.scheduler=scheduler;this.cleanup=cleanup;
+        this.waiter=waiter;this.jitter=jitter;this.scheduler=scheduler;this.cleanup=cleanup;this.beforeOutcome=beforeOutcome;
     }
     @Override public void close(){if(ownsScheduler)scheduler.shutdownNow();}
     public static String encode(String value){
@@ -96,26 +101,37 @@ public final class ApiClient implements AutoCloseable {
             payload!=null&&!"POST".equals(method))throw new IllegalArgumentException("Invalid API request");
         RequestContext context=RequestContext.current();boolean owned=context==null;
         ScheduledFuture<?> alarm=null;
-        if(owned){context=cleanup==null?new RequestContext(clock,DEADLINE_MILLIS):new RequestContext(clock,DEADLINE_MILLIS,cleanup);context.enter();
-            RequestContext target=context;alarm=scheduler.schedule(target::expire,DEADLINE_MILLIS,TimeUnit.MILLISECONDS);}
+        if(owned){context=cleanup==null?new RequestContext(clock,DEADLINE_MILLIS):new RequestContext(clock,DEADLINE_MILLIS,cleanup);context.enter();}
         try{
+            if(owned){RequestContext target=context;alarm=scheduler.schedule(target::expire,DEADLINE_MILLIS,TimeUnit.MILLISECONDS);}
             int attempts="GET".equals(method)||"HEAD".equals(method)?3:1;
             for(int attempt=1;attempt<=attempts;attempt++){
                 context.check();
-                try{return once(context,method,path,payload,token,etag);}
+                Response response;
+                try{response=once(context,method,path,payload,token,etag);}
                 catch(ApiException error){
                     if(attempt==attempts||!transientStatus(error.status))throw error;
                     long delay=retryAfterDelay(error.retryAfter,attempt);
                     if(delay<0||delay>=context.remainingMillis())throw error;
                     waiter.waitMillis(delay,context);
+                    continue;
                 }catch(NetworkFailure error){
                     if(attempt==attempts||!transientFailure(error)||context.remainingMillis()==0)throw error;
                     long delay=backoff(attempt);
                     if(delay>=context.remainingMillis())throw error;
                     waiter.waitMillis(delay,context);
+                    continue;
                 }
+                beforeOutcome.run();
+                context.claimOutcome(owned,null);
+                return response;
             }
             throw new IllegalStateException("Unreachable retry state");
+        }catch(Exception error){
+            // The terminal reason wins over platform exceptions or stale status once it was recorded.
+            // Active programmer errors are rethrown unchanged.
+            context.claimOutcome(owned,error);
+            throw error;
         }finally{if(alarm!=null)alarm.cancel(false);if(owned){context.leave();context.finish();}}
     }
     private Response once(RequestContext context,String method,String path,JSONObject payload,String token,String etag) throws Exception{
@@ -133,8 +149,9 @@ public final class ApiClient implements AutoCloseable {
                 byte[] bytes=payload==null?new byte[0]:payload.toString().getBytes(StandardCharsets.UTF_8);
                 c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json; charset=utf-8");
                 c.setFixedLengthStreamingMode(bytes.length);
-                OutputStream out=c.getOutputStream();context.stream(out);
-                try{out.write(bytes);context.check();}finally{context.clearStream(out);if(context.isActive()||context.needsWorkerCleanup())out.close();}
+                OutputStream out=c.getOutputStream();
+                try{context.stream(out);}catch(NetworkFailure error){if(context.needsWorkerCleanup())out.close();throw error;}
+                try{out.write(bytes);context.check();}finally{if(context.releaseStream(out))out.close();}
             }
             int status=c.getResponseCode();context.check();
             String responseEtag=c.getHeaderField("ETag");
@@ -174,13 +191,12 @@ public final class ApiClient implements AutoCloseable {
         finally{if(c!=null){
             try{if(context.isActive()||context.needsWorkerCleanup()){InputStream error=c.getErrorStream();if(error!=null)error.close();}}
             catch(IOException|RuntimeException ignored){}
-            context.clearConnection(c);
-            if(context.isActive()||context.needsWorkerCleanup())try{c.disconnect();}catch(RuntimeException ignored){}
+            if(context.releaseConnection(c))try{c.disconnect();}catch(RuntimeException ignored){}
         }}
     }
     private byte[] read(RequestContext context,InputStream input,long declared) throws IOException{
         if(input==null)throw new NetworkFailure(NetworkFailure.Kind.PROTOCOL,"Missing response body");
-        context.stream(input);
+        try{context.stream(input);}catch(NetworkFailure error){if(context.needsWorkerCleanup())input.close();throw error;}
         try(ByteArrayOutputStream out=new ByteArrayOutputStream()){
             byte[] buffer=new byte[8192];int count,total=0;
             while((count=input.read(buffer))!=-1){
@@ -191,16 +207,16 @@ public final class ApiClient implements AutoCloseable {
             context.check();
             if(declared>=0&&total!=declared)throw new NetworkFailure(NetworkFailure.Kind.PROTOCOL,"Truncated response");
             return out.toByteArray();
-        }finally{context.clearStream(input);if(context.isActive()||context.needsWorkerCleanup())input.close();}
+        }finally{if(context.releaseStream(input))input.close();}
     }
     private void ensureNoBody(RequestContext context,HttpURLConnection c) throws IOException{
         InputStream input=c.getInputStream();
         if(input==null)return;
-        context.stream(input);
+        try{context.stream(input);}catch(NetworkFailure error){if(context.needsWorkerCleanup())input.close();throw error;}
         try{
             if(input.read()!=-1)throw new NetworkFailure(NetworkFailure.Kind.PROTOCOL,"Unexpected response body");
             context.check();
-        }finally{context.clearStream(input);if(context.isActive()||context.needsWorkerCleanup())input.close();}
+        }finally{if(context.releaseStream(input))input.close();}
     }
     private static boolean transientStatus(int status){return status==408||status==429||status==502||status==503||status==504;}
     private static boolean transientFailure(NetworkFailure error){

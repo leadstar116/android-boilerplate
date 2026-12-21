@@ -147,4 +147,23 @@ public final class TaskScopeTest {
         assertEquals(NetworkFailure.Kind.TIMEOUT,((NetworkFailure)result.get()).kind);
         release.countDown();scope.close();
     }
+    @Test public void pooledWorkerHandlesNextRequestWithoutStaleInterrupt() throws Exception{
+        TaskScope first=new TaskScope(io,timer,main,2_000);
+        CountDownLatch entered=new CountDownLatch(1),exited=new CountDownLatch(1);
+        Cancellable cancelled=first.call(()->{
+            try{entered.countDown();RequestContext.current().await(1_500);return 1;}
+            finally{exited.countDown();}
+        },(value,error)->fail("Cancelled callback"));
+        assertTrue(entered.await(1,TimeUnit.SECONDS));cancelled.cancel();
+        assertTrue(exited.await(1,TimeUnit.SECONDS));
+        TaskScope second=new TaskScope(io,timer,main,2_000);
+        AtomicReference<Exception> failure=new AtomicReference<>();AtomicInteger value=new AtomicInteger();
+        second.call(()->{
+            assertFalse(Thread.currentThread().isInterrupted());
+            return 2;
+        },(result,error)->{failure.set(error);value.set(result==null?0:result);});
+        for(int i=0;i<3&&value.get()!=2;i++)main.next();
+        assertNull(failure.get());assertEquals(2,value.get());
+        first.close();second.close();
+    }
 }
