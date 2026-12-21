@@ -1,6 +1,7 @@
 package com.example.shop.data;
 
 import com.example.shop.network.ApiClient;
+import com.example.shop.network.RequestContext;
 import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -50,6 +51,7 @@ public final class AuthRepository {
         JSONObject session=transport.signIn(email,password,register);
         if(session==null||session.getString("token").isEmpty()||session.getJSONObject("user")==null||session.getLong("expiresAt")<=System.currentTimeMillis())
             throw new IllegalStateException("Invalid session response");
+        RequestContext.checkCurrent();
         try{store.save(session);}catch(Exception error){
             try{transport.revoke(session.getString("token"));}catch(Exception ignored){}
             throw new LocalStorageFailure(error);
@@ -65,15 +67,17 @@ public final class AuthRepository {
         try{
             JSONObject profile=transport.profile(token);
             if(profile==null||profile.optJSONObject("user")==null)throw new IllegalStateException("Invalid profile response");
+            RequestContext.checkCurrent();
             return Verification.valid(profile);
         }
-        catch(Unauthorized error){clearLocal();return Verification.expired();}
+        catch(Unauthorized error){RequestContext.checkCurrent();clearLocal();return Verification.expired();}
     }
-    public synchronized Logout signOut() throws LocalStorageFailure{
+    public synchronized Logout signOut() throws Exception{
         SessionAccess.Read local=readLocal();
         if(local.kind!=SessionAccess.Read.Kind.PRESENT)return retryRevocation();
         String token;
         try{token=local.session.getString("token");}catch(Exception error){throw new LocalStorageFailure(error);}
+        RequestContext.checkCurrent();
         clearLocal();
         pendingRevocations.add(token);
         return retryRevocation();

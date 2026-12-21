@@ -25,7 +25,7 @@ public abstract class AppActivity extends Activity {
     protected int accent;
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
-        services=((ShopApplication)getApplication()).services();tasks=new TaskScope(services.io(),services.deadlines());navigator=new AppNavigator(this);accent=services.theme().accent();
+        services=((ShopApplication)getApplication()).services();tasks=new TaskScope(services.io(),services.deadlines(),services.cleanup());navigator=new AppNavigator(this);accent=services.theme().accent();
         getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(Color.WHITE);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|(android.os.Build.VERSION.SDK_INT>=26?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0));
     }

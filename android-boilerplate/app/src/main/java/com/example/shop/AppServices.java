@@ -19,9 +19,12 @@ public final class AppServices {
     private final ScheduledThreadPoolExecutor deadlines=new ScheduledThreadPoolExecutor(1,r->{
         Thread thread=new Thread(r,"shop-network-deadline");thread.setDaemon(true);return thread;
     });
+    private final ThreadPoolExecutor cleanup=new ThreadPoolExecutor(1,2,30,TimeUnit.SECONDS,new ArrayBlockingQueue<>(32),r->{
+        Thread thread=new Thread(r,"shop-network-cleanup");thread.setDaemon(true);return thread;
+    });
     public AppServices(Context context,String baseUrl){
         deadlines.setRemoveOnCancelPolicy(true);
-        api=new ApiClient(baseUrl,deadlines);
+        api=new ApiClient(baseUrl,deadlines,cleanup);
         catalog=new CatalogRepository(api,new CategoryStore(context));
         auth=new AuthRepository(api,new SessionStore(context));
         screens=new ScreenRepository(context,api);
@@ -35,5 +38,6 @@ public final class AppServices {
     public ThemePreferences theme(){return theme;}
     public ThreadPoolExecutor io(){return io;}
     public ScheduledThreadPoolExecutor deadlines(){return deadlines;}
-    public void close(){io.shutdownNow();deadlines.shutdownNow();}
+    public ThreadPoolExecutor cleanup(){return cleanup;}
+    public void close(){io.shutdownNow();deadlines.shutdownNow();cleanup.shutdownNow();}
 }

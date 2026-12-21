@@ -3,6 +3,7 @@ package com.example.shop.data;
 import com.example.shop.model.Category;
 import com.example.shop.model.CategorySnapshotValidator;
 import com.example.shop.network.ApiClient;
+import com.example.shop.network.RequestContext;
 import org.json.JSONObject;
 import java.util.List;
 
@@ -26,6 +27,7 @@ public final class CategorySynchronizer {
             if(trusted.equals(cache.trustedHash()))return cache.list();
             snapshot=CategorySnapshotValidator.validate(feed.get("/api/v1/categories"),null);
         }
+        RequestContext.checkCurrent();
         cache.merge(snapshot);
         return cache.list();
     }

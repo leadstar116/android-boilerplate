@@ -5,6 +5,8 @@ import com.example.shop.model.CategoryHashV1;
 import com.example.shop.model.CategorySnapshotValidator;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import com.example.shop.network.RequestContext;
+import com.example.shop.network.NetworkFailure;
 import org.junit.Test;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -65,5 +67,16 @@ public class CategorySynchronizerTest {
         CategorySynchronizer sync=new CategorySynchronizer(path->new JSONObject().put("hash",empty).put("unchanged",true),cache);
         try{sync.refresh();fail();}catch(org.json.JSONException expected){}
         assertEquals(0,cache.merges);
+    }
+    @Test public void cancelledResponseCannotStartCacheMerge() throws Exception{
+        Cache cache=new Cache();Category old=category(1,"Saved",0);cache.rows.add(old);
+        RequestContext context=new RequestContext(RequestContext.SYSTEM,2_000);
+        CategorySynchronizer sync=new CategorySynchronizer(path->{
+            context.cancel();return full(Collections.singletonList(category(2,"Fresh",1)));
+        },cache);
+        context.enter();
+        try{sync.refresh();fail();}catch(NetworkFailure error){assertEquals(NetworkFailure.Kind.CANCELLED,error.kind);}
+        finally{context.leave();}
+        assertEquals(0,cache.merges);assertEquals("Saved",cache.list().get(0).title);
     }
 }

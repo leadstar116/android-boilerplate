@@ -4,6 +4,7 @@ import org.json.JSONObject;
 import org.junit.Test;
 import java.io.IOException;
 import com.example.shop.network.NetworkFailure;
+import com.example.shop.network.RequestContext;
 import static org.junit.Assert.*;
 
 public class AuthRepositoryTest {
@@ -77,5 +78,21 @@ public class AuthRepositoryTest {
             assertNotNull(store.saved);
         }
         assertEquals(3,api.profileCalls);
+    }
+    @Test public void cancelledSignInCannotPersistLateResponse() throws Exception{
+        MemoryStore store=new MemoryStore();RequestContext context=new RequestContext(RequestContext.SYSTEM,2_000);
+        AuthRepository.Transport transport=new AuthRepository.Transport(){
+            public JSONObject signIn(String email,String password,boolean register) throws Exception{
+                context.cancel();return new JSONObject().put("token","token").put("expiresAt",System.currentTimeMillis()+3_600_000)
+                    .put("user",new JSONObject().put("email",email));
+            }
+            public JSONObject profile(String token){return null;}
+            public void revoke(String token){}
+        };
+        context.enter();
+        try{new AuthRepository(transport,store).signIn("a@example.com","pw",false);fail();}
+        catch(NetworkFailure error){assertEquals(NetworkFailure.Kind.CANCELLED,error.kind);}
+        finally{context.leave();}
+        assertNull(store.saved);
     }
 }

@@ -1,7 +1,6 @@
 package com.example.shop.network;
 
 import org.json.JSONObject;
-import org.json.JSONTokener;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
@@ -26,6 +25,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.Executor;
 import java.util.function.DoubleSupplier;
 import javax.net.ssl.SSLException;
 
@@ -41,6 +41,7 @@ public final class ApiClient implements AutoCloseable {
     private final Waiter waiter;
     private final DoubleSupplier jitter;
     private final ScheduledExecutorService scheduler;
+    private final Executor cleanup;
     private boolean ownsScheduler;
     public ApiClient(String baseUrl){this(baseUrl,url->(HttpURLConnection)url.openConnection(),RequestContext.SYSTEM,
         (delay,context)->context.await(delay),Math::random,Executors.newSingleThreadScheduledExecutor(r->{
@@ -49,11 +50,18 @@ public final class ApiClient implements AutoCloseable {
     public ApiClient(String baseUrl,ScheduledExecutorService scheduler){
         this(baseUrl,url->(HttpURLConnection)url.openConnection(),RequestContext.SYSTEM,(delay,context)->context.await(delay),Math::random,scheduler);
     }
+    public ApiClient(String baseUrl,ScheduledExecutorService scheduler,Executor cleanup){
+        this(baseUrl,url->(HttpURLConnection)url.openConnection(),RequestContext.SYSTEM,(delay,context)->context.await(delay),Math::random,scheduler,cleanup);
+    }
     public ApiClient(String baseUrl,ConnectionFactory connections,RequestContext.Clock clock,Waiter waiter,
         DoubleSupplier jitter,ScheduledExecutorService scheduler){
+        this(baseUrl,connections,clock,waiter,jitter,scheduler,null);
+    }
+    public ApiClient(String baseUrl,ConnectionFactory connections,RequestContext.Clock clock,Waiter waiter,
+        DoubleSupplier jitter,ScheduledExecutorService scheduler,Executor cleanup){
         if(baseUrl==null||!(baseUrl.startsWith("https://")||baseUrl.startsWith("http://")))throw new IllegalArgumentException("Invalid API base URL");
         this.baseUrl=baseUrl.replaceAll("/+$","");this.connections=connections;this.clock=clock;
-        this.waiter=waiter;this.jitter=jitter;this.scheduler=scheduler;
+        this.waiter=waiter;this.jitter=jitter;this.scheduler=scheduler;this.cleanup=cleanup;
     }
     @Override public void close(){if(ownsScheduler)scheduler.shutdownNow();}
     public static String encode(String value){
@@ -88,7 +96,7 @@ public final class ApiClient implements AutoCloseable {
             payload!=null&&!"POST".equals(method))throw new IllegalArgumentException("Invalid API request");
         RequestContext context=RequestContext.current();boolean owned=context==null;
         ScheduledFuture<?> alarm=null;
-        if(owned){context=new RequestContext(clock,DEADLINE_MILLIS);context.enter();
+        if(owned){context=cleanup==null?new RequestContext(clock,DEADLINE_MILLIS):new RequestContext(clock,DEADLINE_MILLIS,cleanup);context.enter();
             RequestContext target=context;alarm=scheduler.schedule(target::expire,DEADLINE_MILLIS,TimeUnit.MILLISECONDS);}
         try{
             int attempts="GET".equals(method)||"HEAD".equals(method)?3:1;
@@ -121,18 +129,18 @@ public final class ApiClient implements AutoCloseable {
             c.setRequestProperty("Accept","application/json");
             if(token!=null&&!token.isEmpty())c.setRequestProperty("Authorization","Bearer "+token);
             if(etag!=null&&!etag.isEmpty())c.setRequestProperty("If-None-Match",etag);
-            if(payload!=null){
-                byte[] bytes=payload.toString().getBytes(StandardCharsets.UTF_8);
+            if("POST".equals(method)){
+                byte[] bytes=payload==null?new byte[0]:payload.toString().getBytes(StandardCharsets.UTF_8);
                 c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json; charset=utf-8");
                 c.setFixedLengthStreamingMode(bytes.length);
                 OutputStream out=c.getOutputStream();context.stream(out);
-                try{out.write(bytes);context.check();}finally{context.clearStream(out);out.close();}
+                try{out.write(bytes);context.check();}finally{context.clearStream(out);if(context.isActive()||context.needsWorkerCleanup())out.close();}
             }
             int status=c.getResponseCode();context.check();
             String responseEtag=c.getHeaderField("ETag");
             if(status<200||status>599)throw new NetworkFailure(NetworkFailure.Kind.PROTOCOL,"Invalid HTTP response");
             if(status==304){
-                if(!"GET".equals(method)||etag==null||etag.isEmpty()||c.getContentLengthLong()>0)
+                if(!"GET".equals(method)||etag==null||etag.isEmpty())
                     throw new NetworkFailure(NetworkFailure.Kind.PROTOCOL,"Unexpected conditional response");
                 ensureNoBody(context,c);
                 return new Response(status,null,responseEtag);
@@ -156,11 +164,7 @@ public final class ApiClient implements AutoCloseable {
             try{raw=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();}
             catch(CharacterCodingException error){throw new NetworkFailure(NetworkFailure.Kind.PROTOCOL,"Invalid response encoding",error);}
-            try{
-                JSONTokener parser=new JSONTokener(raw);Object value=parser.nextValue();
-                if(!(value instanceof JSONObject)||parser.nextClean()!=0)throw new IllegalArgumentException();
-                return new Response(status,(JSONObject)value,responseEtag);
-            }catch(Exception error){throw new NetworkFailure(NetworkFailure.Kind.PROTOCOL,"Invalid JSON response",error);}
+            return new Response(status,StrictJson.object(raw),responseEtag);
         }catch(NetworkFailure error){throw error;}
         catch(SSLException error){throw new NetworkFailure(NetworkFailure.Kind.TLS,"Secure connection failed",error);}
         catch(EOFException error){context.check();throw new NetworkFailure(NetworkFailure.Kind.PROTOCOL,"Truncated response",error);}
@@ -168,18 +172,18 @@ public final class ApiClient implements AutoCloseable {
         catch(UnknownHostException|ConnectException|NoRouteToHostException error){context.check();throw new NetworkFailure(NetworkFailure.Kind.OFFLINE,"Connection unavailable",error);}
         catch(IOException error){context.check();throw new NetworkFailure(NetworkFailure.Kind.TRANSPORT,"Connection interrupted",error);}
         finally{if(c!=null){
-            try{InputStream error=c.getErrorStream();if(error!=null)error.close();}
+            try{if(context.isActive()||context.needsWorkerCleanup()){InputStream error=c.getErrorStream();if(error!=null)error.close();}}
             catch(IOException|RuntimeException ignored){}
             context.clearConnection(c);
-            try{c.disconnect();}catch(RuntimeException ignored){}
+            if(context.isActive()||context.needsWorkerCleanup())try{c.disconnect();}catch(RuntimeException ignored){}
         }}
     }
     private byte[] read(RequestContext context,InputStream input,long declared) throws IOException{
         if(input==null)throw new NetworkFailure(NetworkFailure.Kind.PROTOCOL,"Missing response body");
         context.stream(input);
-        try(InputStream in=input;ByteArrayOutputStream out=new ByteArrayOutputStream()){
+        try(ByteArrayOutputStream out=new ByteArrayOutputStream()){
             byte[] buffer=new byte[8192];int count,total=0;
-            while((count=in.read(buffer))!=-1){
+            while((count=input.read(buffer))!=-1){
                 context.check();total+=count;
                 if(total>MAX_BODY_BYTES)throw new NetworkFailure(NetworkFailure.Kind.BODY_LIMIT,"Response too large");
                 out.write(buffer,0,count);
@@ -187,16 +191,16 @@ public final class ApiClient implements AutoCloseable {
             context.check();
             if(declared>=0&&total!=declared)throw new NetworkFailure(NetworkFailure.Kind.PROTOCOL,"Truncated response");
             return out.toByteArray();
-        }finally{context.clearStream(input);}
+        }finally{context.clearStream(input);if(context.isActive()||context.needsWorkerCleanup())input.close();}
     }
     private void ensureNoBody(RequestContext context,HttpURLConnection c) throws IOException{
         InputStream input=c.getInputStream();
         if(input==null)return;
         context.stream(input);
-        try(InputStream in=input){
-            if(in.read()!=-1)throw new NetworkFailure(NetworkFailure.Kind.PROTOCOL,"Unexpected response body");
+        try{
+            if(input.read()!=-1)throw new NetworkFailure(NetworkFailure.Kind.PROTOCOL,"Unexpected response body");
             context.check();
-        }finally{context.clearStream(input);}
+        }finally{context.clearStream(input);if(context.isActive()||context.needsWorkerCleanup())input.close();}
     }
     private static boolean transientStatus(int status){return status==408||status==429||status==502||status==503||status==504;}
     private static boolean transientFailure(NetworkFailure error){

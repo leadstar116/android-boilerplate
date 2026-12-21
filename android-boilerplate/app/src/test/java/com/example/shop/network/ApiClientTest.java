@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -38,6 +39,7 @@ public final class ApiClientTest {
         String type="application/json; charset=utf-8",etag,retryAfter;
         byte[] body="{}".getBytes(StandardCharsets.UTF_8);
         IOException responseError;
+        CountDownLatch responseEntered,responseGate;
         InputStream stream;
         OutputStream output;
         ByteArrayOutputStream written=new ByteArrayOutputStream();
@@ -45,7 +47,11 @@ public final class ApiClientTest {
         public void connect(){}
         public void disconnect(){disconnects++;if(stream!=null)try{stream.close();}catch(Exception ignored){}}
         public boolean usingProxy(){return false;}
-        @Override public int getResponseCode() throws IOException{if(responseError!=null)throw responseError;return status;}
+        @Override public int getResponseCode() throws IOException{
+            if(responseEntered!=null){responseEntered.countDown();try{responseGate.await();}
+                catch(InterruptedException error){Thread.currentThread().interrupt();throw new IOException("interrupted",error);}}
+            if(responseError!=null)throw responseError;return status;
+        }
         @Override public InputStream getInputStream(){return stream!=null?stream:new ByteArrayInputStream(body);}
         @Override public OutputStream getOutputStream(){return output!=null?output:written;}
         @Override public String getContentType(){return type;}
@@ -234,5 +240,23 @@ public final class ApiClientTest {
         worker.start();assertTrue(writing.await(1,TimeUnit.SECONDS));context.cancel();worker.join(1_000);
         assertFalse(worker.isAlive());assertEquals(1,source.used.size());
         assertEquals(NetworkFailure.Kind.CANCELLED,((NetworkFailure)outcome.get()).kind);
+    }
+    @Test public void saturatedCleanupFallsBackToWorkerFinallyWithoutBlockingCaller() throws Exception{
+        CountDownLatch entered=new CountDownLatch(1),gate=new CountDownLatch(1);
+        AtomicReference<Exception> outcome=new AtomicReference<>();Stub stub=status(200);
+        stub.responseEntered=entered;stub.responseGate=gate;
+        RequestContext context=new RequestContext(RequestContext.SYSTEM,2_000,
+            task->{throw new RejectedExecutionException("saturated");});
+        ApiClient client=client(new Source(stub),new Clock(),new ArrayList<>());
+        Thread worker=new Thread(()->{context.enter();try{client.get("/api/v1/test");}
+            catch(Exception error){outcome.set(error);}finally{context.leave();}});
+        try{
+            worker.start();
+            assertTrue(entered.await(1,TimeUnit.SECONDS));
+            assertTrue(context.cancel());assertTrue(context.needsWorkerCleanup());
+            gate.countDown();worker.join(1_000);assertFalse(worker.isAlive());
+            assertEquals(NetworkFailure.Kind.CANCELLED,((NetworkFailure)outcome.get()).kind);
+        }finally{gate.countDown();}
+        assertTrue("disconnects="+stub.disconnects+" cleanupRejected="+context.needsWorkerCleanup(),stub.disconnects>0);
     }
 }

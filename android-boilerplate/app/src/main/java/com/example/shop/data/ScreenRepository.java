@@ -2,6 +2,7 @@ package com.example.shop.data;
 import android.content.Context;
 import android.content.SharedPreferences;
 import com.example.shop.network.ApiClient;
+import com.example.shop.network.RequestContext;
 import com.example.shop.update.ScreenManifest;
 
 public final class ScreenRepository {
@@ -21,6 +22,7 @@ public final class ScreenRepository {
         String raw=response.body.toString();
         ScreenManifest manifest=ScreenManifest.parse(raw);
         // Atomically publish only a complete, supported manifest; retain last known good on errors.
+        RequestContext.checkCurrent();
         if(!prefs.edit().putString("json",raw).putString("etag",response.etag).commit())throw new IllegalStateException("Could not cache screens");
         return manifest;
     }

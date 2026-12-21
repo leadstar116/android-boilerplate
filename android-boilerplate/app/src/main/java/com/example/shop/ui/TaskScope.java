@@ -13,6 +13,7 @@ import java.util.Collections;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
@@ -32,17 +33,23 @@ final class TaskScope {
     }
     private final ThreadPoolExecutor executor;
     private final ScheduledExecutorService scheduler;
+    private final Executor cleanup;
     private final Dispatcher main;
     private final long budgetMillis;
     private final Set<Work<?>> tasks=Collections.newSetFromMap(new ConcurrentHashMap<Work<?>,Boolean>());
     private volatile boolean closed;
-    TaskScope(ThreadPoolExecutor executor,ScheduledExecutorService scheduler){this(executor,scheduler,new AndroidDispatcher(),ApiClient.DEADLINE_MILLIS);}
+    TaskScope(ThreadPoolExecutor executor,ScheduledExecutorService scheduler){this(executor,scheduler,null,new AndroidDispatcher(),ApiClient.DEADLINE_MILLIS);}
+    TaskScope(ThreadPoolExecutor executor,ScheduledExecutorService scheduler,Executor cleanup){this(executor,scheduler,cleanup,new AndroidDispatcher(),ApiClient.DEADLINE_MILLIS);}
     TaskScope(ThreadPoolExecutor executor,ScheduledExecutorService scheduler,Dispatcher main,long budgetMillis){
+        this(executor,scheduler,null,main,budgetMillis);
+    }
+    TaskScope(ThreadPoolExecutor executor,ScheduledExecutorService scheduler,Executor cleanup,Dispatcher main,long budgetMillis){
         if(budgetMillis<=0||budgetMillis>ApiClient.DEADLINE_MILLIS)throw new IllegalArgumentException("Invalid deadline");
-        this.executor=executor;this.scheduler=scheduler;this.main=main;this.budgetMillis=budgetMillis;
+        this.executor=executor;this.scheduler=scheduler;this.cleanup=cleanup;this.main=main;this.budgetMillis=budgetMillis;
     }
     private final class Work<T> implements Cancellable {
-        final RequestContext context=new RequestContext(RequestContext.SYSTEM,budgetMillis);
+        final RequestContext context=cleanup==null?new RequestContext(RequestContext.SYSTEM,budgetMillis):
+            new RequestContext(RequestContext.SYSTEM,budgetMillis,cleanup);
         final ScreenLoader.Callback<T> callback;
         final FutureTask<T> future;
         final AtomicBoolean terminal=new AtomicBoolean();
@@ -82,6 +89,7 @@ final class TaskScope {
                 if(context.isExpired())deliver(null,new NetworkFailure(NetworkFailure.Kind.TIMEOUT,"Request timed out"));
                 else deliver(value,null);
             }catch(ExecutionException error){
+                if(context.isExpired()){deliver(null,new NetworkFailure(NetworkFailure.Kind.TIMEOUT,"Request timed out"));return;}
                 Throwable cause=error.getCause();
                 deliver(null,cause instanceof Exception?(Exception)cause:new Exception(cause));
             }catch(InterruptedException error){Thread.currentThread().interrupt();}
@@ -93,8 +101,9 @@ final class TaskScope {
             main.post(()->{if(!closed&&!cancelled&&!context.isCancelled())callback.done(value,error);});
         }
         @Override public void cancel(){
-            cancelled=true;
-            context.cancel();future.cancel(true);executor.remove(future);
+            boolean won=context.cancel();
+            if(won||!context.isExpired())cancelled=true;
+            future.cancel(true);executor.remove(future);
             if(alarm!=null)alarm.cancel(false);tasks.remove(this);
         }
     }
