@@ -130,7 +130,8 @@ public final class CategoryStoreMigrationTest {
             assertEquals("/api/v1/categories",path);throw new IOException("fixture offline");
         },store);
         try{offline.refresh();fail("Expected network failure");}catch(IOException expected){}
-        assertEquals("Corrupted",store.list().get(0).title);
+        assertTrue("Corrupt rows must not be displayed",store.list().isEmpty());
+        assertEquals("Corrupted",scalar(db,"SELECT title FROM categories WHERE id=1"));
         assertNull(store.trustedHash());
         Category repaired=row(1,"Repaired",0);
         new CategorySynchronizer(path->{assertEquals("/api/v1/categories",path);
