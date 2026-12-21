@@ -49,8 +49,10 @@ public class AuthRepositoryTest {
         try{repository.signOut();fail();}catch(AuthRepository.LocalStorageFailure expected){}
         assertEquals(0,api.revokeCalls);assertNotNull(store.saved);
         store.failClear=false;api.revokeFails=true;
-        assertEquals(AuthRepository.Logout.REVOCATION_FAILED,repository.signOut());
-        assertNull(store.saved);assertEquals(1,api.revokeCalls);
+        assertEquals(AuthRepository.Logout.PENDING,repository.signOut());
+        assertNull(store.saved);assertEquals(0,api.revokeCalls);
+        assertEquals(AuthRepository.Logout.REVOCATION_FAILED,repository.retryRevocation());
+        assertEquals(1,api.revokeCalls);
         api.revokeFails=false;
         assertEquals(AuthRepository.Logout.SIGNED_OUT,repository.retryRevocation());
         assertEquals(2,api.revokeCalls);
@@ -60,6 +62,8 @@ public class AuthRepositoryTest {
     @Test public void failedPersistenceDoesNotReportSuccessfulSignIn() throws Exception {
         MemoryStore store=new MemoryStore();store.failSave=true;FakeTransport api=new FakeTransport();AuthRepository repository=new AuthRepository(api,store);
         try{repository.signIn("a@example.com","password",false);fail();}catch(AuthRepository.LocalStorageFailure expected){}
+        assertEquals(1,store.pending.size());
+        assertEquals(AuthRepository.Logout.SIGNED_OUT,repository.retryRevocation());
         assertEquals(1,api.revokeCalls);
     }
     @Test public void locallyExpiredSessionSkipsNetworkVerification() throws Exception {

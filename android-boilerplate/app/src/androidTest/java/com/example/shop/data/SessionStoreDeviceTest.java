@@ -6,15 +6,18 @@ import android.content.SharedPreferences;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
+import android.util.AtomicFile;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.ByteArrayOutputStream;
 import java.security.KeyStore;
 import java.util.ArrayList;
+import java.util.Arrays;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -47,6 +50,15 @@ public class SessionStoreDeviceTest {
             return output.toByteArray();
         }
     }
+    private String testAlias(Context context){return "shop_session_aes_test_"+context.getFilesDir().getName();}
+    private SessionStore testStore(Context context){
+        return new SessionStore(context.getSharedPreferences("auth",Context.MODE_PRIVATE),
+            new AtomicFile(new File(context.getFilesDir(),"auth-state-v1.bin")),testAlias(context));
+    }
+    private SecretKey existingKey(String alias) throws Exception {
+        KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
+        return (SecretKey)ks.getKey(alias,null);
+    }
     private SecretKey key() throws Exception {
         KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
         if(ks.containsAlias("shop_session_aes"))return (SecretKey)ks.getKey("shop_session_aes",null);
@@ -61,21 +73,31 @@ public class SessionStoreDeviceTest {
             Base64.encodeToString(cipher.doFinal(session.toString().getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);
     }
     @Test public void encryptedAtomicStateReopensAndCorruptionFailsClosedUntilExplicitReset() throws Exception {
-        Context context=isolated("reopen");SessionStore first=new SessionStore(context);
+        Context context=isolated("reopen");SessionStore first=testStore(context);
         AuthLedger.State empty=first.read();assertNull(empty.active);
+        File file=new File(context.getFilesDir(),"auth-state-v1.bin");
+        byte[] fresh=bytes(file);
         JSONObject account=session();
         assertTrue(first.commit(empty.generation,new AuthLedger.State(empty.generation+1,account,new ArrayList<>())));
-        File file=new File(context.getFilesDir(),"auth-state-v1.bin");
         byte[] ciphertext=bytes(file);
+        assertFalse(Arrays.equals(Arrays.copyOfRange(fresh,4,16),Arrays.copyOfRange(ciphertext,4,16)));
+        try{AuthCipher.decrypt(existingKey(testAlias(context)),ciphertext,"wrong-aad".getBytes(StandardCharsets.UTF_8));fail();}catch(Exception expected){}
         assertFalse(new String(ciphertext,StandardCharsets.ISO_8859_1).contains(TOKEN));
-        SessionStore reopened=new SessionStore(context);assertEquals(TOKEN,reopened.read().active.getString("token"));
-        AuthLedger.State before=reopened.read();
-        ArrayList<AuthLedger.Pending> queue=new ArrayList<>();queue.add(new AuthLedger.Pending(TOKEN,account.getLong("expiresAt"),0,0));
-        assertTrue(reopened.commit(before.generation,new AuthLedger.State(before.generation+1,null,queue)));
-        assertNull(new SessionStore(context).read().active);assertEquals(1,new SessionStore(context).read().pending.size());
-        ciphertext[0]^=1;try(FileOutputStream output=new FileOutputStream(file)){output.write(ciphertext);output.getFD().sync();}
-        try{new SessionStore(context).read();fail();}catch(Exception expected){}
-        new SessionStore(context).reset();assertNull(new SessionStore(context).read().active);
+        SessionStore reopened=testStore(context);assertEquals(TOKEN,reopened.read().active.getString("token"));
+        final int[] revokeCalls={0};
+        AuthRepository repository=new AuthRepository(new AuthRepository.Transport(){
+            public JSONObject signIn(String email,String password,boolean register){return null;}
+            public JSONObject profile(String token){return null;}
+            public void revoke(String token){revokeCalls[0]++;}
+        },reopened);
+        assertEquals(AuthRepository.Logout.PENDING,repository.signOut());
+        assertEquals(0,revokeCalls[0]);
+        byte[] signedOut=bytes(file);
+        assertFalse(Arrays.equals(Arrays.copyOfRange(ciphertext,4,16),Arrays.copyOfRange(signedOut,4,16)));
+        assertNull(testStore(context).read().active);assertEquals(1,testStore(context).read().pending.size());
+        signedOut[signedOut.length-1]^=1;try(FileOutputStream output=new FileOutputStream(file)){output.write(signedOut);output.getFD().sync();}
+        try{testStore(context).read();fail();}catch(Exception expected){}
+        testStore(context).reset();assertNull(testStore(context).read().active);
     }
     @Test public void legacyEncryptedPreferenceMigratesOnceAndCannotResurrect() throws Exception {
         Context context=isolated("migration");SharedPreferences prefs=context.getSharedPreferences("auth",Context.MODE_PRIVATE);
@@ -91,10 +113,10 @@ public class SessionStoreDeviceTest {
     @Test public void malformedLegacyStateFailsClosedUntilExplicitReset() throws Exception {
         Context context=isolated("bad-legacy");SharedPreferences prefs=context.getSharedPreferences("auth",Context.MODE_PRIVATE);
         assertTrue(prefs.edit().putString("session","not-an-encrypted-session").commit());
-        try{new SessionStore(context).read();fail();}catch(Exception expected){}
+        try{testStore(context).read();fail();}catch(Exception expected){}
         assertTrue(prefs.contains("session"));
-        SessionStore store=new SessionStore(context);store.reset();
-        assertNull(new SessionStore(context).read().active);
+        SessionStore store=testStore(context);store.reset();
+        assertNull(testStore(context).read().active);
         assertFalse(prefs.contains("session"));
     }
     @Test public void locallyExpiredLegacyTokenMigratesToPendingRevocation() throws Exception {
@@ -104,5 +126,45 @@ public class SessionStoreDeviceTest {
         AuthLedger.State state=new SessionStore(context).read();
         assertNull(state.active);assertEquals(1,state.pending.size());assertEquals(TOKEN,state.pending.get(0).token);
         assertEquals(1,new SessionStore(context).read().pending.size());
+    }
+    @Test public void missingTestKeyFailsClosedAndExplicitResetCreatesUsableState() throws Exception {
+        Context context=isolated("missing-key");SessionStore first=testStore(context);
+        AuthLedger.State state=first.read();
+        assertTrue(first.commit(state.generation,new AuthLedger.State(state.generation+1,session(),new ArrayList<>())));
+        KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
+        assertTrue(testAlias(context).startsWith("shop_session_aes_test_"));ks.deleteEntry(testAlias(context));
+        try{testStore(context).read();fail();}catch(Exception expected){}
+        assertTrue(new File(context.getFilesDir(),"auth-state-v1.bin").exists());
+        testStore(context).reset();assertNull(testStore(context).read().active);
+        assertNotNull(existingKey(testAlias(context)));
+    }
+    @Test public void incompatibleIsolatedKeyRequiresExplicitRotation() throws Exception {
+        Context context=isolated("incompatible-key");SessionStore first=testStore(context);
+        AuthLedger.State state=first.read();
+        assertTrue(first.commit(state.generation,new AuthLedger.State(state.generation+1,session(),new ArrayList<>())));
+        KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
+        String alias=testAlias(context);assertTrue(alias.startsWith("shop_session_aes_test_"));ks.deleteEntry(alias);
+        KeyGenerator generator=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");
+        generator.init(new KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_CBC).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_PKCS7).build());
+        generator.generateKey();
+        try{testStore(context).read();fail();}catch(Exception expected){}
+        testStore(context).reset();assertNull(testStore(context).read().active);
+        assertNotNull(existingKey(alias));
+    }
+    @Test public void failedAtomicStartPreservesPreviousEncryptedRecord() throws Exception {
+        Context context=isolated("failed-atomic");SessionStore normal=testStore(context);
+        AuthLedger.State empty=normal.read();
+        assertTrue(normal.commit(empty.generation,new AuthLedger.State(empty.generation+1,session(),new ArrayList<>())));
+        File path=new File(context.getFilesDir(),"auth-state-v1.bin");byte[] before=bytes(path);
+        AtomicFile fail=new AtomicFile(path){
+            @Override public FileOutputStream startWrite() throws IOException {throw new IOException("injected write failure");}
+        };
+        SessionStore broken=new SessionStore(context.getSharedPreferences("auth",Context.MODE_PRIVATE),fail,testAlias(context));
+        AuthLedger.State saved=broken.read();
+        try{broken.commit(saved.generation,new AuthLedger.State(saved.generation+1,null,new ArrayList<>()));fail();}
+        catch(IOException expected){}
+        assertArrayEquals(before,bytes(path));
+        assertEquals(TOKEN,testStore(context).read().active.getString("token"));
     }
 }

@@ -6,7 +6,7 @@ import com.example.shop.data.AuthUser;
 public final class AuthState {
     public enum Kind {
         CHECKING, UNVERIFIED, VALID, EXPIRED, SIGNED_OUT, SIGNING_IN, SIGNING_OUT, REVOKING,
-        OFFLINE, ERROR, LOCAL_STORAGE_ERROR, CAPACITY_ERROR, REVOCATION_FAILED
+        OFFLINE, ERROR, LOCAL_STORAGE_ERROR, CAPACITY_ERROR, REVOCATION_PENDING, REVOCATION_FAILED
     }
     public final Kind kind;
     public final AuthUser user;

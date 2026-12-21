@@ -29,6 +29,7 @@ public final class AppServices {
         api=new ApiClient(baseUrl,deadlines,cleanup);
         catalog=new CatalogRepository(api,new CategoryStore(context));
         auth=new AuthRepository(api,new SessionStore(context));
+        auth.setDrainRequester(this::drainAuth);
         screens=new ScreenRepository(context,api);
         theme=new ThemePreferences(context);
         io.allowCoreThreadTimeOut(true);

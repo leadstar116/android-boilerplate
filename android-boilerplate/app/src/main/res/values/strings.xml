@@ -82,4 +82,5 @@
     <string name="auth_capacity_error">Pending sign outs need to finish before another login. Check your connection and retry.</string>
     <string name="signed_in_pending_signout">Signed in. A previous sign out is still pending.</string>
     <string name="retry_pending_signout">Retry pending sign out</string>
+    <string name="session_revocation_pending">Signed out locally. Server sign out is pending.</string>
 </resources>

@@ -9,10 +9,9 @@ import android.util.AtomicFile;
 import android.util.Base64;
 import java.io.File;
 import java.io.FileOutputStream;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
-import java.security.SecureRandom;
+import java.security.InvalidKeyException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -28,18 +27,29 @@ import org.json.JSONObject;
 public final class SessionStore implements AuthLedger {
     private static final String ALIAS="shop_session_aes";
     private static final byte[] AAD="shop.auth.state.v1".getBytes(StandardCharsets.UTF_8);
-    private static final int MAGIC=0x41555448,MAX_FILE=65536;
+    private static final int MAX_FILE=65536;
     private final SharedPreferences legacy;
     private final AtomicFile file;
+    private final String alias;
     public SessionStore(Context context){
-        legacy=context.getSharedPreferences("auth",Context.MODE_PRIVATE);
-        file=new AtomicFile(new File(context.getFilesDir(),"auth-state-v1.bin"));
+        this(context.getSharedPreferences("auth",Context.MODE_PRIVATE),
+            new AtomicFile(new File(context.getFilesDir(),"auth-state-v1.bin")),ALIAS);
     }
-    private SecretKey key() throws Exception {
+    SessionStore(SharedPreferences legacy,AtomicFile file,String alias){
+        if(legacy==null||file==null||alias==null||alias.isEmpty())throw new IllegalArgumentException("Invalid auth store");
+        this.legacy=legacy;this.file=file;this.alias=alias;
+    }
+    private static final class KeyUnavailable extends java.security.GeneralSecurityException {}
+    private SecretKey key(boolean create) throws Exception {
         KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
-        if(ks.containsAlias(ALIAS))return (SecretKey)ks.getKey(ALIAS,null);
+        if(ks.containsAlias(alias)){
+            SecretKey existing=(SecretKey)ks.getKey(alias,null);
+            if(existing==null)throw new KeyUnavailable();
+            return existing;
+        }
+        if(!create)throw new KeyUnavailable();
         KeyGenerator generator=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");
-        generator.init(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
+        generator.init(new KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
         return generator.generateKey();
     }
@@ -53,7 +63,7 @@ public final class SessionStore implements AuthLedger {
             String[] parts=old.split(":",-1);
             if(parts.length!=2)throw new IllegalStateException("Saved session unavailable");
             Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.decode(parts[0],Base64.NO_WRAP)));
+            cipher.init(Cipher.DECRYPT_MODE,key(false),new GCMParameterSpec(128,Base64.decode(parts[0],Base64.NO_WRAP)));
             active=new JSONObject(new String(cipher.doFinal(Base64.decode(parts[1],Base64.NO_WRAP)),StandardCharsets.UTF_8));
             AuthData.token(active);AuthUser.from(active.getJSONObject("user"));
             Object raw=active.opt("expiresAt");
@@ -83,26 +93,30 @@ public final class SessionStore implements AuthLedger {
     }
     @SuppressLint("ApplySharedPref") // Explicit recovery also removes the legacy encrypted preference synchronously.
     @Override public synchronized void reset() throws Exception {
+        // Probe the existing alias before writing. Only explicit recovery may replace an unusable key.
+        boolean rotate=false;
+        try{
+            SecretKey existing=key(false);
+            Cipher probe=Cipher.getInstance("AES/GCM/NoPadding");probe.init(Cipher.ENCRYPT_MODE,existing);
+        }catch(KeyUnavailable|InvalidKeyException|java.security.UnrecoverableKeyException unavailable){rotate=true;}
+        if(rotate){
+            KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
+            if(ks.containsAlias(alias))ks.deleteEntry(alias);
+            key(true);
+        }
         write(State.empty());decode(file.readFully());legacy.edit().remove("session").commit();
     }
     private void write(State state) throws Exception {
         byte[] plain=encode(state).toString().getBytes(StandardCharsets.UTF_8);
         if(plain.length>MAX_FILE-64)throw new IllegalStateException("Authentication state full");
-        byte[] iv=new byte[12];new SecureRandom().nextBytes(iv);
-        Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,key(),new GCMParameterSpec(128,iv));cipher.updateAAD(AAD);
-        byte[] encrypted=cipher.doFinal(plain);
-        ByteBuffer buffer=ByteBuffer.allocate(4+iv.length+encrypted.length).putInt(MAGIC).put(iv).put(encrypted);
+        byte[] encrypted=AuthCipher.encrypt(key(true),plain,AAD);
         FileOutputStream output=null;
-        try{output=file.startWrite();output.write(buffer.array());file.finishWrite(output);}
+        try{output=file.startWrite();output.write(encrypted);file.finishWrite(output);}
         catch(Exception error){if(output!=null)file.failWrite(output);throw error;}
     }
     private State decode(byte[] bytes) throws Exception {
         if(bytes.length<33||bytes.length>MAX_FILE)throw new IllegalStateException("Authentication state unavailable");
-        ByteBuffer buffer=ByteBuffer.wrap(bytes);
-        if(buffer.getInt()!=MAGIC)throw new IllegalStateException("Unknown authentication state");
-        byte[] iv=new byte[12],encrypted=new byte[buffer.remaining()-12];buffer.get(iv);buffer.get(encrypted);
-        Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,iv));cipher.updateAAD(AAD);
-        JSONObject json=new JSONObject(new String(cipher.doFinal(encrypted),StandardCharsets.UTF_8));
+        JSONObject json=new JSONObject(new String(AuthCipher.decrypt(key(false),bytes,AAD),StandardCharsets.UTF_8));
         if(!(json.opt("version") instanceof Integer)||json.getInt("version")!=1||
             !(json.opt("generation") instanceof Integer||json.opt("generation") instanceof Long))throw new IllegalStateException("Unknown authentication state");
         long generation=json.getLong("generation");if(generation<0||!json.has("active")||!json.has("pending"))throw new IllegalStateException("Invalid authentication state");

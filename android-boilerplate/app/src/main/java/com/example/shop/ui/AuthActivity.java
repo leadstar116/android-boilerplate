@@ -15,6 +15,7 @@ import com.example.shop.presentation.ScreenLoader;
 public final class AuthActivity extends AppActivity {
     private LinearLayout content;
     private AuthController controller;
+    private AutoCloseable authObserver;
     private boolean register,formVisible;
     private EditText email,password;
     private TextView message;
@@ -28,9 +29,10 @@ public final class AuthActivity extends AppActivity {
                 return tasks.call(()->services.auth().signIn(address,secret,create),done);
             }
             @Override public Cancellable signOut(ScreenLoader.Callback<AuthRepository.Logout> done){return tasks.call(services.auth()::signOut,done);}
-            @Override public Cancellable retryRevocation(ScreenLoader.Callback<AuthRepository.Logout> done){return tasks.call(services.auth()::retryRevocation,done);}
+            @Override public Cancellable retryRevocation(ScreenLoader.Callback<AuthRepository.Logout> done){return tasks.call(services.auth()::requestRetry,done);}
             @Override public Cancellable resetLocal(ScreenLoader.Callback<Boolean> done){return tasks.call(()->{services.auth().resetLocal();return true;},done);}
         },this::renderState);
+        authObserver=services.auth().observe(()->runOnUiThread(()->controller.onLedgerChanged()));
         services.drainAuth();
         controller.start();
     }
@@ -64,7 +66,7 @@ public final class AuthActivity extends AppActivity {
             message.setText(state.kind==AuthState.Kind.REVOKING?R.string.retrying_signout:R.string.please_wait);
             retryStatus.setVisibility(View.GONE);return;
         }
-        if(state.kind==AuthState.Kind.EXPIRED||state.kind==AuthState.Kind.SIGNED_OUT||state.kind==AuthState.Kind.REVOCATION_FAILED)register=false;
+        if(state.kind==AuthState.Kind.EXPIRED||state.kind==AuthState.Kind.SIGNED_OUT||state.kind==AuthState.Kind.REVOCATION_PENDING||state.kind==AuthState.Kind.REVOCATION_FAILED)register=false;
         if(!formVisible)form();
         submit.setEnabled(true);toggle.setEnabled(true);
         retryStatus.setVisibility(controller.canRetry()?View.VISIBLE:View.GONE);
@@ -72,6 +74,7 @@ public final class AuthActivity extends AppActivity {
         switch(state.kind){
             case EXPIRED:message.setText(R.string.session_expired);break;
             case REVOCATION_FAILED:message.setText(R.string.session_revocation_error);break;
+            case REVOCATION_PENDING:message.setText(R.string.session_revocation_pending);break;
             case LOCAL_STORAGE_ERROR:message.setText(R.string.session_storage_error);break;
             case CAPACITY_ERROR:message.setText(R.string.auth_capacity_error);break;
             case OFFLINE:message.setText(R.string.connection_retry);break;
@@ -121,5 +124,8 @@ public final class AuthActivity extends AppActivity {
             .setPositiveButton(R.string.reset_local_session,(dialog,which)->controller.resetLocal()).show();
     }
     @Override protected void onSaveInstanceState(Bundle state){state.putBoolean("register",register);super.onSaveInstanceState(state);}
-    @Override protected void onDestroy(){controller.close();super.onDestroy();}
+    @Override protected void onDestroy(){
+        try{authObserver.close();}catch(Exception ignored){}
+        controller.close();super.onDestroy();
+    }
 }

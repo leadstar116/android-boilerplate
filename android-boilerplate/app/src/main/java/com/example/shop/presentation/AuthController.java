@@ -22,8 +22,11 @@ public final class AuthController {
     private boolean pendingRevocation;
     private Runnable retryAction;
     private boolean recoveryAvailable;
+    private AuthState.Kind lastKind;
+    private boolean refreshAfterSignIn;
     public AuthController(Port port,View view){this.port=port;this.view=view;}
     private void emit(AuthState.Kind kind,int httpStatus){
+        lastKind=kind;
         recoveryAvailable=kind==AuthState.Kind.LOCAL_STORAGE_ERROR;
         view.render(new AuthState(kind,account,pendingRevocation,httpStatus));
     }
@@ -36,7 +39,7 @@ public final class AuthController {
             pendingRevocation=local.revocationPending;
             if(local.kind==AuthRepository.Local.Kind.MISSING){
                 retryAction=local.revocationPending?this::retryRevocation:null;
-                emit(local.revocationPending?AuthState.Kind.REVOCATION_FAILED:AuthState.Kind.SIGNED_OUT,0);return;
+                emit(local.revocationPending?(local.revocationFailed?AuthState.Kind.REVOCATION_FAILED:AuthState.Kind.REVOCATION_PENDING):AuthState.Kind.SIGNED_OUT,0);return;
             }
             if(local.kind==AuthRepository.Local.Kind.EXPIRED){retryAction=local.revocationPending?this::retryRevocation:null;emit(AuthState.Kind.EXPIRED,0);return;}
             account=local.user;emit(AuthState.Kind.UNVERIFIED,0);verify();
@@ -69,6 +72,7 @@ public final class AuthController {
             }
             if(session==null){emit(AuthState.Kind.ERROR,0);return;}
             account=session;emit(AuthState.Kind.VALID,0);
+            if(refreshAfterSignIn){refreshAfterSignIn=false;start();}
         }));
     }
     public void signOut(){
@@ -76,13 +80,27 @@ public final class AuthController {
         retryAction=null;emit(AuthState.Kind.SIGNING_OUT,0);
         requests.attach("account",ticket,port.signOut((result,error)->{
             if(!requests.complete("account",ticket))return;
-            if(error!=null){retryAction=this::signOut;emit(error instanceof AuthRepository.LocalStorageFailure?AuthState.Kind.LOCAL_STORAGE_ERROR:AuthState.Kind.ERROR,0);return;}
+            if(error!=null){reconcileSignOutFailure();return;}
             if(result==null){retryAction=this::signOut;emit(AuthState.Kind.ERROR,0);return;}
             if(result==AuthRepository.Logout.ACTIVE_ACCOUNT){start();return;}
             account=null;
-            pendingRevocation=result==AuthRepository.Logout.REVOCATION_FAILED;
-            retryAction=result==AuthRepository.Logout.REVOCATION_FAILED?this::retryRevocation:null;
-            emit(result==AuthRepository.Logout.REVOCATION_FAILED?AuthState.Kind.REVOCATION_FAILED:AuthState.Kind.SIGNED_OUT,0);
+            pendingRevocation=result==AuthRepository.Logout.PENDING;
+            retryAction=result==AuthRepository.Logout.PENDING?this::retryRevocation:null;
+            emit(result==AuthRepository.Logout.PENDING?AuthState.Kind.REVOCATION_PENDING:AuthState.Kind.SIGNED_OUT,0);
+        }));
+    }
+    private void reconcileSignOutFailure(){
+        long ticket=requests.begin("account","reconcile-signout");if(ticket<0)return;
+        requests.attach("account",ticket,port.current((local,error)->{
+            if(!requests.complete("account",ticket))return;
+            if(error!=null||local==null){account=null;retryAction=this::start;emit(AuthState.Kind.LOCAL_STORAGE_ERROR,0);return;}
+            pendingRevocation=local.revocationPending;
+            if(local.kind==AuthRepository.Local.Kind.MISSING){
+                account=null;retryAction=local.revocationPending?this::retryRevocation:null;
+                emit(local.revocationPending?(local.revocationFailed?AuthState.Kind.REVOCATION_FAILED:AuthState.Kind.REVOCATION_PENDING):AuthState.Kind.SIGNED_OUT,0);return;
+            }
+            if(local.kind==AuthRepository.Local.Kind.EXPIRED){account=null;emit(AuthState.Kind.EXPIRED,0);return;}
+            account=local.user;retryAction=this::signOut;emit(AuthState.Kind.LOCAL_STORAGE_ERROR,0);
         }));
     }
     private void retryRevocation(){
@@ -91,14 +109,20 @@ public final class AuthController {
         requests.attach("account",ticket,port.retryRevocation((result,error)->{
             if(!requests.complete("account",ticket))return;
             if(result==AuthRepository.Logout.ACTIVE_ACCOUNT){start();return;}
-            if(error!=null||result==null||result==AuthRepository.Logout.REVOCATION_FAILED){
+            if(error!=null||result==null||result==AuthRepository.Logout.REVOCATION_FAILED||result==AuthRepository.Logout.PENDING){
                 retryAction=this::retryRevocation;
-                emit(error instanceof AuthRepository.LocalStorageFailure?AuthState.Kind.LOCAL_STORAGE_ERROR:AuthState.Kind.REVOCATION_FAILED,0);
+                if(result==AuthRepository.Logout.PENDING||result==AuthRepository.Logout.REVOCATION_FAILED)pendingRevocation=true;
+                emit(error instanceof AuthRepository.LocalStorageFailure?AuthState.Kind.LOCAL_STORAGE_ERROR:
+                    result==AuthRepository.Logout.PENDING?AuthState.Kind.REVOCATION_PENDING:AuthState.Kind.REVOCATION_FAILED,0);
             }else{pendingRevocation=false;emit(AuthState.Kind.SIGNED_OUT,0);}
         }));
     }
     public void retry(){if(retryAction!=null)retryAction.run();}
     public void retryPending(){retryRevocation();}
+    public void onLedgerChanged(){
+        if(lastKind==AuthState.Kind.SIGNING_IN){refreshAfterSignIn=true;return;}
+        start();
+    }
     public boolean canRetry(){return retryAction!=null;}
     public boolean canResetLocal(){return recoveryAvailable;}
     public void resetLocal(){
