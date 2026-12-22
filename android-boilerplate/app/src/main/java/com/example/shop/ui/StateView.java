@@ -5,6 +5,7 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.ProgressBar;
 import com.example.shop.R;
 import com.example.shop.presentation.ScreenState;
 import com.example.shop.network.NetworkFailure;
@@ -13,9 +14,12 @@ import com.example.shop.network.NetworkFailure;
 final class StateView extends LinearLayout {
     private final TextView message;
     private final Button retry;
+    private final ProgressBar pending;
     StateView(AppActivity activity,Runnable retryAction){
         super(activity);setOrientation(VERTICAL);setGravity(Gravity.CENTER);
+        pending=new ProgressBar(activity);addView(pending,new LayoutParams(activity.dp(32),activity.dp(32)));
         message=activity.text("",14,AppActivity.MUTED,false);message.setGravity(Gravity.CENTER);
+        message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         addView(message,new LayoutParams(-1,-2));
         retry=activity.button(activity.getString(R.string.retry),true,retryAction);
         addView(retry,new LayoutParams(-1,-2));retry.setVisibility(View.GONE);
@@ -45,8 +49,9 @@ final class StateView extends LinearLayout {
             default:defaultText=0;
         }
         String text=contentMessage!=null?contentMessage:defaultText==0?"":getContext().getString(defaultText);
-        message.setText(text);
+        if(!text.contentEquals(message.getText()))message.setText(text);
+        pending.setVisibility(state==ScreenState.Kind.LOADING?View.VISIBLE:View.GONE);
         retry.setVisibility(state==ScreenState.Kind.ERROR||state==ScreenState.Kind.OFFLINE?View.VISIBLE:View.GONE);
-        setVisibility(text.isEmpty()?View.GONE:View.VISIBLE);
+        setVisibility(text.isEmpty()&&state!=ScreenState.Kind.LOADING?View.GONE:View.VISIBLE);
     }
 }

@@ -35,13 +35,24 @@ public final class CatalogActivity extends AppActivity {
     private String query="";
     private Parcelable pendingScroll;
     private int pendingScrollIndex=-1;
+    private NavigationState.ShopAnchor routeAnchor;
     private final Runnable searchNow=()->{controller.setFilter(query,selectedCategory);list.scrollToPosition(0);};
 
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);root();
-        selectedCategory=state==null?getIntent().getLongExtra(EXTRA_CATEGORY,0):state.getLong("category");
-        query=state==null?"":state.getString("query","");
-        if(state!=null){pendingScroll=state.getParcelable("list_state");pendingScrollIndex=state.getInt("scroll_index",-1);}
+        boolean navigation=getIntent().getBooleanExtra(EXTRA_NAVIGATION,false);
+        if(navigation){
+            routeAnchor=services.navigation().shop();
+            boolean categoryAction=getIntent().hasExtra(EXTRA_CATEGORY);
+            selectedCategory=categoryAction?getIntent().getLongExtra(EXTRA_CATEGORY,0):routeAnchor.categoryId;
+            query=categoryAction?"":routeAnchor.query;
+            if(!categoryAction)pendingScrollIndex=routeAnchor.firstVisible;
+            getIntent().removeExtra(EXTRA_NAVIGATION);
+        }else{
+            selectedCategory=state==null?getIntent().getLongExtra(EXTRA_CATEGORY,0):state.getLong("category");
+            query=state==null?"":state.getString("query","");
+            if(state!=null){pendingScroll=state.getParcelable("list_state");pendingScrollIndex=state.getInt("scroll_index",-1);}
+        }
         controller=new CatalogController(new CatalogController.Port(){
             @Override public Cancellable page(String q,long category,String cursor,ScreenLoader.Callback<com.example.shop.model.ProductPage> done){
                 return tasks.call(()->services.catalog().products(q,category,cursor),done);
@@ -56,20 +67,13 @@ public final class CatalogActivity extends AppActivity {
             @Override public void products(ScreenState<List<Product>> screen,boolean append,boolean hasMore){renderProducts(screen,append,hasMore);}
             @Override public void categories(List<Category> values,boolean authoritative,ScreenState.Kind status){renderCategories(values,authoritative,status);}
         });
-        LinearLayout headline=horizontal();TextView title=text(getString(R.string.app_name),26,INK,true);
-        headline.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        headline.addView(button(getString(R.string.explore),true,()->open(RemoteActivity.class)));fill(root,headline);space(root,8);
-        LinearLayout nav=horizontal();
-        nav.addView(button(getString(R.string.account),false,()->open(AuthActivity.class)),new LinearLayout.LayoutParams(0,dp(48),1));
-        View gap=new View(this);nav.addView(gap,new LinearLayout.LayoutParams(dp(8),1));
-        nav.addView(button(getString(R.string.settings),false,()->open(SettingsActivity.class)),new LinearLayout.LayoutParams(0,dp(48),1));
-        fill(root,nav);space(root,12);
-        EditText search=new EditText(this);search.setSingleLine(true);search.setHint(R.string.search_hint);search.setTextSize(16);
-        search.setPadding(dp(12),dp(8),dp(12),dp(8));search.setBackground(shape(SURFACE,12));search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        search.setFilters(new InputFilter[]{new InputFilter.LengthFilter(100)});search.setText(query);search.setContentDescription(getString(R.string.search_products));
-        fill(root,search);space(root,8);
+        titleBar(getString(R.string.app_name));
+        ShopControls.SearchControl searchControl=new ShopControls.SearchControl(this,query);
+        EditText search=searchControl.input;search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        search.setFilters(new InputFilter[]{new InputFilter.LengthFilter(100)});
+        fill(root,searchControl);space(root,8);
         categories=new Spinner(this);categories.setContentDescription(getString(R.string.filter_category));
-        categories.setBackgroundTintList(android.content.res.ColorStateList.valueOf(accent));fill(root,categories);
+        categories.setBackgroundTintList(android.content.res.ColorStateList.valueOf(com.example.shop.data.ThemeTokens.FOCUS));fill(root,categories);
         categoryStatus=text("",12,MUTED,false);fill(root,categoryStatus);categoryStatus.setVisibility(View.GONE);
         categoryStatus.setOnClickListener(v->controller.refreshCategories());
         setCategories(Collections.emptyList(),false);space(root,8);
@@ -77,6 +81,7 @@ public final class CatalogActivity extends AppActivity {
         list.setItemAnimator(null);adapter=new ProductAdapter(this,p->navigator.product(p.id));
         list.setAdapter(adapter);root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         stateView=new StateView(this,()->controller.retry());fill(root,stateView);
+        bottomNav(NavigationState.Tab.SHOP);
         search.addTextChangedListener(new TextWatcher(){
             @Override public void beforeTextChanged(CharSequence s,int st,int c,int a){}
             @Override public void onTextChanged(CharSequence s,int st,int before,int count){
@@ -124,6 +129,11 @@ public final class CatalogActivity extends AppActivity {
             if(ScrollRestoration.needsMore(pendingScrollIndex,adapter.size(),hasMore)){controller.next();return;}
             manager.onRestoreInstanceState(pendingScroll);pendingScroll=null;pendingScrollIndex=-1;
         }
+        if((screen.kind==ScreenState.Kind.CONTENT||screen.kind==ScreenState.Kind.EMPTY)&&pendingScroll==null&&pendingScrollIndex>=0){
+            if(ScrollRestoration.needsMore(pendingScrollIndex,adapter.size(),hasMore)){controller.next();return;}
+            manager.scrollToPositionWithOffset(pendingScrollIndex,routeAnchor==null?0:routeAnchor.offsetPx);
+            pendingScrollIndex=-1;routeAnchor=null;
+        }
         if(screen.kind==ScreenState.Kind.CONTENT&&hasMore)list.post(()->{
             if(!isDestroyed()&&!list.canScrollVertically(1))controller.next();
         });
@@ -151,6 +161,13 @@ public final class CatalogActivity extends AppActivity {
         state.putParcelable("list_state",pendingScroll!=null?pendingScroll:manager.onSaveInstanceState());
         state.putInt("scroll_index",pendingScroll!=null?pendingScrollIndex:manager.findFirstVisibleItemPosition());
         super.onSaveInstanceState(state);
+    }
+    @Override protected void captureNavigationAnchor(){
+        if(manager==null)return;
+        int position=Math.max(0,manager.findFirstVisibleItemPosition());
+        View first=manager.findViewByPosition(position);
+        int offset=first==null?0:first.getTop()-list.getPaddingTop();
+        services.navigation().shop(new NavigationState.ShopAnchor(query,selectedCategory,position,offset));
     }
     @Override protected void onDestroy(){debounce.removeCallbacksAndMessages(null);controller.close();super.onDestroy();}
 }

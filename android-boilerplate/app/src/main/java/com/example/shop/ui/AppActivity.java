@@ -10,6 +10,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.widget.*;
 import com.example.shop.ShopApplication;
 import com.example.shop.AppServices;
@@ -17,25 +19,76 @@ import com.example.shop.data.ThemeTokens;
 import com.example.shop.R;
 
 public abstract class AppActivity extends Activity {
+    static final String EXTRA_NAVIGATION="navigation_route";
     protected static final int BG=ThemeTokens.BACKGROUND, INK=ThemeTokens.INK, MUTED=ThemeTokens.MUTED, SURFACE=ThemeTokens.SURFACE, LINE=ThemeTokens.LINE;
     protected AppServices services;
     protected AppNavigator navigator;
     protected TaskScope tasks;
     protected LinearLayout root;
     protected int accent;
+    private ShopBottomNav bottomNav;
+    private ShopAppBar appBar;
+    private boolean keyboardVisible,topLevelNavVisible=true;
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
         services=((ShopApplication)getApplication()).services();tasks=new TaskScope(services.io(),services.deadlines(),services.cleanup());navigator=new AppNavigator(this);accent=services.theme().accent();
-        getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(Color.WHITE);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|(android.os.Build.VERSION.SDK_INT>=26?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0));
+        if(state!=null)try{services.navigation().restoreIfFresh((NavigationState.Snapshot)state.getSerializable("navigation_snapshot"));}catch(RuntimeException ignored){}
+        getWindow().setStatusBarColor(Color.TRANSPARENT);getWindow().setNavigationBarColor(ThemeTokens.NAVIGATION_BAR);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        if(android.os.Build.VERSION.SDK_INT>=29)getWindow().setNavigationBarContrastEnforced(false);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     }
     @Override protected void onResume(){super.onResume();if(accent!=services.theme().accent())recreate();}
     @Override protected void onDestroy(){tasks.close();super.onDestroy();}
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);
+        Intent prior=getIntent();boolean changed=false;
+        if(this instanceof CatalogActivity)
+            changed=intent.hasExtra(CatalogActivity.EXTRA_CATEGORY)||prior.hasExtra(CatalogActivity.EXTRA_CATEGORY)!=intent.hasExtra(CatalogActivity.EXTRA_CATEGORY)||
+                prior.getLongExtra(CatalogActivity.EXTRA_CATEGORY,0)!=intent.getLongExtra(CatalogActivity.EXTRA_CATEGORY,0);
+        else if(this instanceof RemoteActivity)
+            changed=!java.util.Objects.equals(prior.getStringExtra(RemoteActivity.EXTRA_SCREEN),intent.getStringExtra(RemoteActivity.EXTRA_SCREEN));
+        else if(this instanceof ProductDetailActivity)
+            changed=prior.getLongExtra(ProductDetailActivity.EXTRA_PRODUCT,0)!=intent.getLongExtra(ProductDetailActivity.EXTRA_PRODUCT,0);
+        if(!changed)intent.removeExtra(EXTRA_NAVIGATION);
+        setIntent(intent);
+        if(changed)onResourceIntentChanged();
+    }
+    protected void onResourceIntentChanged(){recreate();}
+    @Override protected void onSaveInstanceState(Bundle out){out.putSerializable("navigation_snapshot",services.navigation().snapshot());super.onSaveInstanceState(out);}
+    @Override public void onBackPressed(){if(!navigator.back())super.onBackPressed();}
+    protected void captureNavigationAnchor(){}
+    void navigateTab(NavigationState.Tab tab){
+        switch(tab){
+            case SHOP:open(CatalogActivity.class);break;
+            case EXPLORE:open(RemoteActivity.class);break;
+            case ACCOUNT:open(AuthActivity.class);break;
+            case SETTINGS:open(SettingsActivity.class);break;
+        }
+    }
     protected int dp(float value){return Math.round(value*getResources().getDisplayMetrics().density);}
     protected LinearLayout vertical(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);return v;}
     protected LinearLayout horizontal(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.HORIZONTAL);v.setGravity(Gravity.CENTER_VERTICAL);return v;}
     protected void root(){
         root=vertical();root.setBackgroundColor(BG);root.setPadding(dp(ThemeTokens.SCREEN_INSET_DP),dp(10),dp(ThemeTokens.SCREEN_INSET_DP),dp(12));
+        final int horizontal=dp(ThemeTokens.SCREEN_INSET_DP),top=dp(10),bottom=dp(12);
+        root.setOnApplyWindowInsetsListener((view,insets)->{
+            int left,up,right,down,ime;
+            if(android.os.Build.VERSION.SDK_INT>=30){
+                android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+                left=bars.left;up=bars.top;right=bars.right;down=bars.bottom;
+                ime=insets.getInsets(WindowInsets.Type.ime()).bottom;
+            }else{
+                left=insets.getSystemWindowInsetLeft();up=insets.getSystemWindowInsetTop();
+                right=insets.getSystemWindowInsetRight();down=insets.getSystemWindowInsetBottom();
+                ime=down>dp(120)?down:0;
+            }
+            view.setPadding(horizontal+left,top+up,horizontal+right,bottom+Math.max(down,ime));
+            keyboardVisible=android.os.Build.VERSION.SDK_INT>=30?ime>down+dp(80):down>dp(120);
+            if(bottomNav!=null)bottomNav.setVisibility(keyboardVisible||!topLevelNavVisible?View.GONE:View.VISIBLE);
+            return insets;
+        });
         setContentView(root);
     }
     protected GradientDrawable shape(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
@@ -46,16 +99,20 @@ public abstract class AppActivity extends Activity {
     protected int contrast(int color){return ThemeTokens.contrast(color);}
     protected int accentText(){return ThemeTokens.accentText(accent);}
     protected Button button(String label,boolean primary,Runnable click){
-        Button b=new Button(this);b.setText(label);b.setTextSize(14);b.setAllCaps(false);b.setMinHeight(dp(ThemeTokens.TOUCH_MIN_DP));
-        b.setPadding(dp(12),dp(8),dp(12),dp(8));b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x22000000),shape(primary?accent:SURFACE,12),shape(Color.WHITE,12)));
-        b.setTextColor(primary?contrast(accent):INK);b.setOnClickListener(v->click.run());return b;
+        Button b=new Button(this);b.setText(label);b.setTextSize(ThemeTokens.BODY_SP);
+        b.setPadding(dp(12),dp(8),dp(12),dp(8));ShopControls.button(this,b,primary);
+        b.setOnClickListener(v->click.run());return b;
     }
     protected void fill(LinearLayout parent,View child){parent.addView(child,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));}
     protected void titleBar(String label){
-        LinearLayout row=horizontal();
-        Button back=button(getString(R.string.back),false,this::finish);row.addView(back,new LinearLayout.LayoutParams(dp(72),dp(48)));
-        TextView title=text(label,20,INK,true);title.setPadding(dp(12),0,0,0);
-        row.addView(title,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));fill(root,row);space(root,12);
+        boolean child=this instanceof ProductDetailActivity||this instanceof RemoteActivity&&getIntent().getStringExtra(RemoteActivity.EXTRA_SCREEN)!=null;
+        appBar=new ShopAppBar(this,label,child,this::onBackPressed);fill(root,appBar);space(root,12);
+    }
+    protected void updateAppBarChild(boolean child){if(appBar!=null)appBar.setChild(child);}
+    protected void bottomNav(NavigationState.Tab selected){if(bottomNav==null){bottomNav=new ShopBottomNav(this,selected);fill(root,bottomNav);}setBottomNavVisible(true);}
+    protected void setBottomNavVisible(boolean visible){
+        topLevelNavVisible=visible;
+        if(bottomNav!=null)bottomNav.setVisibility(visible&&!keyboardVisible?View.VISIBLE:View.GONE);
     }
     protected LinearLayout scrollContent(){
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
@@ -67,5 +124,5 @@ public abstract class AppActivity extends Activity {
         com.example.shop.network.NetworkFailure.Kind kind=com.example.shop.presentation.FailureKind.type(error);
         Toast.makeText(this,getString(StateView.failureText(kind)),Toast.LENGTH_LONG).show();
     }
-    protected void tint(EditText view){view.setBackgroundTintList(ColorStateList.valueOf(accent));}
+    protected void tint(EditText view){view.setBackgroundTintList(ColorStateList.valueOf(ThemeTokens.FOCUS));view.setMinHeight(dp(ThemeTokens.FIELD_MIN_DP));}
 }

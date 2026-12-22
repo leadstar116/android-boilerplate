@@ -21,7 +21,7 @@ public final class AuthActivity extends AppActivity {
     private TextView message;
     private Button submit,toggle,retryStatus,resetStatus;
     @Override protected void onCreate(Bundle state){
-        super.onCreate(state);root();titleBar(getString(R.string.account));content=scrollContent();register=state!=null&&state.getBoolean("register");
+        super.onCreate(state);root();titleBar(getString(R.string.account));content=scrollContent();register=state!=null?state.getBoolean("register"):services.navigation().registerMode();
         controller=new AuthController(new AuthController.Port(){
             @Override public Cancellable current(ScreenLoader.Callback<AuthRepository.Local> done){return tasks.call(services.auth()::current,done);}
             @Override public Cancellable verify(ScreenLoader.Callback<AuthRepository.Verification> done){return tasks.call(services.auth()::verify,done);}
@@ -35,6 +35,7 @@ public final class AuthActivity extends AppActivity {
         authObserver=services.auth().observe(()->runOnUiThread(()->controller.onLedgerChanged()));
         services.drainAuth();
         controller.start();
+        bottomNav(NavigationState.Tab.ACCOUNT);
     }
     private void renderState(AuthState state){
         switch(state.kind){
@@ -123,7 +124,8 @@ public final class AuthActivity extends AppActivity {
             .setNegativeButton(android.R.string.cancel,null)
             .setPositiveButton(R.string.reset_local_session,(dialog,which)->controller.resetLocal()).show();
     }
-    @Override protected void onSaveInstanceState(Bundle state){state.putBoolean("register",register);super.onSaveInstanceState(state);}
+    @Override protected void onSaveInstanceState(Bundle state){services.navigation().registerMode(register);state.putBoolean("register",register);super.onSaveInstanceState(state);}
+    @Override protected void captureNavigationAnchor(){services.navigation().registerMode(register);}
     @Override protected void onDestroy(){
         try{authObserver.close();}catch(Exception ignored){}
         controller.close();super.onDestroy();

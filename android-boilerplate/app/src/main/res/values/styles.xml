@@ -2,10 +2,10 @@
     <style name="ShopTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:statusBarColor">#F7F8FA</item>
-        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:statusBarColor">#F7F6F2</item>
+        <item name="android:navigationBarColor">#18241F</item>
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:colorAccent">#245B51</item>
-        <item name="android:windowBackground">#F7F8FA</item>
+        <item name="android:windowBackground">#F7F6F2</item>
     </style>
 </resources>

@@ -22,6 +22,8 @@ public final class RemoteActivity extends AppActivity {
     private StateView stateView;
     private String pageId;
     private RemoteController controller;
+    private ScreenManifest lastManifest;
+    private boolean restoreDirectory=true;
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);root();titleBar(getString(R.string.explore));pageId=getIntent().getStringExtra(EXTRA_SCREEN);
         stateView=new StateView(this,()->controller.refresh());fill(root,stateView);
@@ -42,9 +44,10 @@ public final class RemoteActivity extends AppActivity {
             }
         },this::renderState);
         controller.start();
+        if(pageId==null)bottomNav(NavigationState.Tab.EXPLORE);
     }
     private void renderState(ScreenState<ScreenManifest> state){
-        if(state.data!=null)render(state.data);
+        if(state.data!=null){lastManifest=state.data;render(state.data);}
         else {content.removeAllViews();pageAdapter.submit(java.util.Collections.emptyList());}
         String message=null;
         if(state.kind==ScreenState.Kind.LOADING)message=getString(R.string.checking_updates);
@@ -57,11 +60,18 @@ public final class RemoteActivity extends AppActivity {
                 state.data==null?R.string.pages_load_error:R.string.using_saved_pages);
         stateView.show(state.kind,message,state.failure);
     }
+    @Override protected void onResourceIntentChanged(){
+        pageId=getIntent().getStringExtra(EXTRA_SCREEN);
+        updateAppBarChild(pageId!=null);
+        if(pageId==null)bottomNav(NavigationState.Tab.EXPLORE);else setBottomNavVisible(false);
+        if(lastManifest!=null)render(lastManifest);
+    }
     private void render(ScreenManifest manifest){
         content.removeAllViews();
         if(pageId==null){
             pageScroll.setVisibility(View.GONE);directory.setVisibility(View.VISIBLE);
             pageAdapter.submit(manifest.pages.values());
+            if(restoreDirectory&&pageAdapter.getItemCount()>0){directory.scrollToPosition(Math.min(services.navigation().directoryPosition(),pageAdapter.getItemCount()-1));restoreDirectory=false;}
             if(manifest.pages.isEmpty()){
                 directory.setVisibility(View.GONE);pageScroll.setVisibility(View.VISIBLE);
                 fill(content,text(getString(R.string.no_pages),16,MUTED,false));
@@ -78,6 +88,12 @@ public final class RemoteActivity extends AppActivity {
         for(ScreenManifest.Block block:page.blocks){
             blockRenderer.draw(block,content);
             space(content,14);
+        }
+    }
+    @Override protected void captureNavigationAnchor(){
+        if(pageId==null&&directory!=null){
+            int position=((LinearLayoutManager)directory.getLayoutManager()).findFirstVisibleItemPosition();
+            services.navigation().directoryPosition(Math.max(0,position));
         }
     }
     @Override protected void onDestroy(){controller.close();super.onDestroy();}

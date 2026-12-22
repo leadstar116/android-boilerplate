@@ -3,6 +3,7 @@ package com.example.shop;
 import android.content.Context;
 import com.example.shop.data.*;
 import com.example.shop.network.ApiClient;
+import com.example.shop.ui.NavigationState;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -16,6 +17,7 @@ public final class AppServices {
     private final AuthRepository auth;
     private final ScreenRepository screens;
     private final ThemePreferences theme;
+    private final NavigationState navigation=new NavigationState();
     private final ThreadPoolExecutor io=new ThreadPoolExecutor(3,4,30,TimeUnit.SECONDS,new ArrayBlockingQueue<>(32));
     private final ScheduledThreadPoolExecutor deadlines=new ScheduledThreadPoolExecutor(1,r->{
         Thread thread=new Thread(r,"shop-network-deadline");thread.setDaemon(true);return thread;
@@ -45,6 +47,7 @@ public final class AppServices {
     public AuthRepository auth(){return auth;}
     public ScreenRepository screens(){return screens;}
     public ThemePreferences theme(){return theme;}
+    public NavigationState navigation(){return navigation;}
     public ThreadPoolExecutor io(){return io;}
     public ScheduledThreadPoolExecutor deadlines(){return deadlines;}
     public ThreadPoolExecutor cleanup(){return cleanup;}

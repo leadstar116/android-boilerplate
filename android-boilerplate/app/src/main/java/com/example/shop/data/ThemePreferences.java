@@ -14,6 +14,13 @@ public final class ThemePreferences {
         };
     }
     public ThemePreferences(Store store){this.store=store;}
-    public int accent(){return store.getInt("accent",DEFAULT);}
+    public int accent(){return ThemeTokens.opaque(store.getInt("accent",DEFAULT));}
+    /** Parse a temporary preview without touching the established appearance/accent key. */
+    public int previewAccent(String value){return parseHex(value);}
+    public static int parseHex(String value){
+        String hex=value==null?"":value.trim();
+        if(!hex.matches("#[0-9a-fA-F]{6}"))throw new IllegalArgumentException("Invalid color");
+        return 0xff000000|Integer.parseInt(hex.substring(1),16);
+    }
     public void setAccent(int color){store.putInt("accent",ThemeTokens.opaque(color));}
 }

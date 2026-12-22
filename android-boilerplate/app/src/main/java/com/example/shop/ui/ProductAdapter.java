@@ -1,14 +1,11 @@
 package com.example.shop.ui;
 
-import android.graphics.Color;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.*;
 import androidx.recyclerview.widget.RecyclerView;
-import com.bumptech.glide.Glide;
-import com.bumptech.glide.RequestManager;
-import com.bumptech.glide.load.engine.DiskCacheStrategy;
+import com.example.shop.data.ThemeTokens;
 import com.example.shop.model.Product;
 import java.util.*;
 
@@ -16,10 +13,9 @@ final class ProductAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder>
     interface Click {void open(Product product);}
     private final AppActivity activity;
     private final Click click;
-    private final RequestManager images;
     private final ArrayList<Product> data=new ArrayList<>();
     private boolean skeleton=true;
-    ProductAdapter(AppActivity activity,Click click){this.activity=activity;this.click=click;this.images=Glide.with(activity);setHasStableIds(true);}
+    ProductAdapter(AppActivity activity,Click click){this.activity=activity;this.click=click;setHasStableIds(true);}
     @Override public int getItemCount(){return skeleton?7:data.size();}
     @Override public int getItemViewType(int position){return skeleton?0:1;}
     @Override public long getItemId(int position){return skeleton?-100-position:data.get(position).id;}
@@ -52,11 +48,11 @@ final class ProductAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder>
     }
     private LinearLayout card(){
         LinearLayout row=activity.horizontal();
-        row.setPadding(activity.dp(12),activity.dp(12),activity.dp(12),activity.dp(12));row.setBackground(activity.shape(Color.WHITE,16));
+        row.setPadding(activity.dp(12),activity.dp(12),activity.dp(12),activity.dp(12));row.setBackground(activity.shape(ThemeTokens.SURFACE,16));
         RecyclerView.LayoutParams p=new RecyclerView.LayoutParams(-1,activity.dp(124));p.bottomMargin=activity.dp(10);row.setLayoutParams(p);return row;
     }
     private View skeletonBar(int width,int height){
-        View v=new View(activity);v.setBackground(activity.shape(0xffe5eaec,8));v.setLayoutParams(new LinearLayout.LayoutParams(activity.dp(width),activity.dp(height)));return v;
+        View v=new View(activity);v.setBackground(activity.shape(ThemeTokens.SKELETON,8));v.setLayoutParams(new LinearLayout.LayoutParams(activity.dp(width),activity.dp(height)));return v;
     }
     @Override public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent,int type){
         LinearLayout row=card();
@@ -66,8 +62,7 @@ final class ProductAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder>
             row.addView(lines,new LinearLayout.LayoutParams(0,-2,1));row.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             return new RecyclerView.ViewHolder(row){};
         }
-        ImageView image=new ImageView(activity);image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        image.setBackground(activity.shape(AppActivity.LINE,12));image.setClipToOutline(true);
+        ProductImageView image=new ProductImageView(activity);
         row.addView(image,new LinearLayout.LayoutParams(activity.dp(96),activity.dp(96)));
         LinearLayout labels=activity.vertical();labels.setGravity(Gravity.CENTER_VERTICAL);labels.setPadding(activity.dp(14),0,0,0);
         TextView title=activity.text("",16,AppActivity.INK,true);title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -75,23 +70,22 @@ final class ProductAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder>
         TextView price=activity.text("",17,activity.accentText(),true);
         activity.fill(labels,title);activity.space(labels,4);activity.fill(labels,category);activity.space(labels,8);activity.fill(labels,price);
         row.addView(labels,new LinearLayout.LayoutParams(0,-1,1));
+        row.setFocusable(true);row.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         return new ProductHolder(row,image,title,category,price);
     }
     @Override public void onBindViewHolder(RecyclerView.ViewHolder holder,int position){
         if(!(holder instanceof ProductHolder))return;
         ProductHolder h=(ProductHolder)holder;Product p=data.get(position);
-        h.title.setText(p.title);h.category.setText(p.category);h.price.setText(p.displayPrice());h.image.setContentDescription(p.title);
-        images.load(activity.services.api().imageUrl(p.imagePath)).diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
-            .placeholder(android.R.color.darker_gray).error(android.R.drawable.ic_menu_gallery)
-            .override(activity.dp(96),activity.dp(96)).centerCrop().into(h.image);
-        h.itemView.setOnClickListener(v->click.open(p));h.itemView.setContentDescription(p.title+", "+p.displayPrice());
+        h.title.setText(p.title);h.category.setText(p.category);h.price.setText(p.displayPrice());
+        h.image.bind(activity.services.api().imageUrl(p.imagePath),p.title,activity.dp(96),activity.dp(96),true);
+        h.itemView.setOnClickListener(v->click.open(p));h.itemView.setContentDescription(p.title+", "+p.category+", "+p.displayPrice());
     }
     @Override public void onViewRecycled(RecyclerView.ViewHolder holder){
-        if(holder instanceof ProductHolder){images.clear(((ProductHolder)holder).image);holder.itemView.setOnClickListener(null);}
+        if(holder instanceof ProductHolder){((ProductHolder)holder).image.clear();holder.itemView.setOnClickListener(null);}
         super.onViewRecycled(holder);
     }
     private static final class ProductHolder extends RecyclerView.ViewHolder {
-        final ImageView image;final TextView title,category,price;
-        ProductHolder(View row,ImageView image,TextView title,TextView category,TextView price){super(row);this.image=image;this.title=title;this.category=category;this.price=price;}
+        final ProductImageView image;final TextView title,category,price;
+        ProductHolder(View row,ProductImageView image,TextView title,TextView category,TextView price){super(row);this.image=image;this.title=title;this.category=category;this.price=price;}
     }
 }
