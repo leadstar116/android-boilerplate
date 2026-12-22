@@ -22,7 +22,7 @@
     <a href="#account">Account</a><a href="#settings">Settings</a><a href="#explore">Explore</a><a href="#remote">Remote page</a><a href="#states">States</a><a href="#responsive">Responsive</a>
   </nav>
   <main>
-    <div class="section-intro"><p class="eyebrow">01 / Primary screens</p><h2>Complete portrait frames</h2><p>Each frame is 390 × 844 design dp. Choose a state above any frame to inspect its alternative. Text and prices come from the existing seed and manifest unless explicitly marked sample.</p></div>
+    <div class="section-intro"><p class="eyebrow">01 / Primary screens</p><h2>Complete portrait frames</h2><p>Each inner viewport is 390 × 844 design dp, inside a decorative bezel. Choose a state above any frame. Product titles, prices and current manifest text come from the repository; concept images and illustrative copy are identified outside each phone.</p></div>
     <div class="boards">
       <section class="board" id="catalog" data-screen="catalog" data-variant="results"><div class="mount"></div></section>
       <section class="board" id="detail" data-screen="detail" data-variant="content"><div class="mount"></div></section>
@@ -43,11 +43,24 @@
       <section class="board" data-screen="detail" data-variant="unavailable" data-label="Detail · unavailable"><div class="mount"></div></section>
       <section class="board" data-screen="account" data-variant="pending" data-label="Account · server sign-out pending"><div class="mount"></div></section>
       <section class="board" data-screen="remote" data-variant="unsupported" data-label="Remote · unsupported update"><div class="mount"></div></section>
+      <section class="board" data-screen="catalog" data-variant="category-error" data-label="Catalog · category retry with products"><div class="mount"></div></section>
+      <section class="board" data-screen="catalog" data-variant="current" data-label="Catalog · actual current images"><div class="mount"></div></section>
+      <section class="board" data-screen="detail" data-variant="current" data-label="Detail · actual current image"><div class="mount"></div></section>
+      <section class="board" data-screen="account" data-variant="capacity" data-label="Account · pending capacity"><div class="mount"></div></section>
+      <section class="board" data-screen="account" data-variant="verified-pending" data-label="Account · valid and pending"><div class="mount"></div></section>
+      <section class="board" data-screen="remote" data-variant="unsupported-empty" data-label="Remote · unsupported without cache"><div class="mount"></div></section>
+      <section class="board" data-screen="remote" data-variant="invalid-empty" data-label="Remote · invalid without cache"><div class="mount"></div></section>
+      <section class="board" data-screen="settings" data-variant="saturated" data-label="Settings · exact saturated custom"><div class="mount"></div></section>
     </div>
-    <div class="section-intro" id="responsive"><p class="eyebrow">03 / Layout risks</p><h2>Responsive proofs of concept</h2><p>These variants show the same content at narrow width, large font and landscape. Frames scroll internally; fixed heights never truncate content.</p></div>
+    <div class="section-intro" id="responsive"><p class="eyebrow">03 / Layout risks</p><h2>Responsive proofs of concept</h2><p>Inner viewports use exact design dp; the bezel sits outside. Frames scroll internally. The keyboard is a static space reservation specimen, not an Android IME capture.</p></div>
     <div class="boards">
       <section class="board narrow" data-screen="catalog" data-variant="results" data-label="Catalog · 320dp"><div class="mount"></div></section>
-      <section class="board large-type" data-screen="login" data-variant="ready" data-label="Login · 200% font"><div class="mount"></div></section>
+      <section class="board wide" data-screen="catalog" data-variant="results" data-label="Catalog · 470dp wide phone"><div class="mount"></div></section>
+      <section class="board" data-screen="catalog" data-variant="long" data-scale="2" data-label="Catalog · 200% long title"><div class="mount"></div></section>
+      <section class="board" data-screen="login" data-variant="local-email" data-scale="2" data-ime="true" data-label="Login · 200% with keyboard"><div class="mount"></div></section>
+      <section class="board" data-screen="register" data-variant="rate" data-scale="2" data-ime="true" data-label="Register · 200% with keyboard"><div class="mount"></div></section>
+      <section class="board" data-screen="settings" data-variant="bright" data-scale="2" data-label="Settings · 200% bright custom"><div class="mount"></div></section>
+      <section class="board" data-screen="remote" data-variant="long" data-scale="2" data-label="Remote · 200% long text"><div class="mount"></div></section>
       <section class="board landscape" data-screen="detail" data-variant="content" data-label="Detail · landscape"><div class="mount"></div></section>
     </div>
   </main>

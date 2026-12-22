@@ -1,72 +1,56 @@
-# Everyday Shop — proposed design system
+# Everyday Shop — Phase 3.1-R design system
 
-This is a **proposal**, not Android source. It keeps the current brand, Java Views, API 24 floor and saved color behavior. The offline [review page](mockups/index.html), [CSS](mockups/styles.css), and [render source](mockups/mockups.js) are editable design references.
-
-## Direction
-
-Warm ivory canvas, near-black ink, forest action color, concise editorial headings, quiet borders, and original product-photo concepts. Keep one-column product rows at phone widths: product title, category and price stay readable, and the current paginated RecyclerView maps directly to the row. Use a white surface to separate content from canvas; avoid decorative gradients and stacked shadow layers. Existing category illustrations remain the actual current image source until a separately approved asset change. No alternate brand is proposed.
+This is a **native Android Views proposal**, not application source. It keeps the Everyday Shop name, Java/API 24 floor and current color-preference semantics. [Offline mockups](mockups/index.html) and [editable source](mockups/mockups.js) show exact intended component use. The one-column catalog fits three complete seeded product rows above navigation at 390 × 844dp inner viewport and 100% type; at 200% type, rows grow and scroll.
 
 ## Semantic tokens
 
-| Token | Proposal | Use |
+| Role | Value | Use |
 | --- | --- | --- |
-| Canvas | `#F7F6F2` | Screen background, status bar protection |
-| Surface | `#FFFFFF` | Cards, fields, navigation, remote blocks |
-| Ink / text | `#18241F` | Main text, selected filter, API 24 navigation bar |
-| Secondary text | `#4E5B53` | Descriptions, helper copy |
-| Required control outline | `#7D8980` | Field and interactive control boundaries |
-| Decorative divider | `#D4DCD5` | Separators only; not sole control boundary |
-| Primary/accent | `#245B51` | Default action, active navigation, text links if contrast passes |
-| On accent | `#FFFFFF` | Text on default primary surface |
-| Disabled surface/text | `#E6E9E3` / `#667169` | Disabled controls; labels still identify state; never rely on opacity alone |
-| Focus | `#1D4ED8` | 2dp focus ring with 2dp offset, plus selected text/shape |
-| Error | `#A02936` | Error text and 2dp field outline |
-| Success | `#225F46` | Confirmed state only |
-| Skeleton | `#E0E7DF` | Decorative loading blocks, shape matched to final content |
-| Status bar | Canvas with dark icons | API 24+ where supported; inset-protected content |
-| Navigation bar | `#18241F` with white icons | API 24-safe three-button navigation; re-evaluate gesture mode by API |
+| Canvas / surface | `#F7F6F2` / `#FFFFFF` | Screen and card/field surfaces |
+| Ink / secondary text | `#18241F` / `#4E5B53` | Main/supporting content |
+| Essential control outline | `#7D8980` | Search, inactive chips, fields, swatches, clickable rows and secondary actions |
+| Decorative divider | `#D4DCD5` | Separator only; never sole control boundary |
+| Default primary / on-primary | `#245B51` / `#FFFFFF` | Forest action surface and its text |
+| Safe accent ink | `#245B51` fallback | Links and selected navigation on white/canvas when a bright saved accent fails contrast |
+| Focus | `#1D4ED8` | 3dp ring with 2dp offset, in addition to label/check |
+| Error / success | `#A02936` / `#225F46` | Error and confirmed state only |
+| Disabled surface / text | `#E6E9E3` / `#4E5B53` | Disabled action with explicit progress/capacity explanation |
+| Skeleton | `#E0E7DF` | Decorative placeholder in final content geometry |
+| Status / navigation bars | Canvas with dark icons / `#18241F` with white icons | API 24 safe bar pairing; insets required |
 
-Use the named semantic roles throughout Android code later, including StateView, remote renderer and settings previews. Do not persist a derived foreground or replace the existing preference key. Each selected color must recompute a contrasting foreground and semantic surfaces.
+Use semantic roles in future `ThemeTokens`, shared components, `StateView` and remote renderer. The saved six swatches are exactly forest `#245B51`, ocean `#1D4ED8`, violet `#9333EA`, amber `#B45309`, rose `#BD294D`, slate `#263238`. Custom `#RRGGBB` remains opaque and **the exact visible button surface** after Apply. Do not remap the selected visible color. Derive a black or white button foreground and a separate safe ink for text, focus and outlines on white/canvas. Preserve the current preference key, immediate swatch/reset and validated custom Apply behavior; an unapplied live preview does not persist.
 
 ## Measured contrast
 
-Computed with [contrast-check.js](mockups/contrast-check.js) using WCAG relative luminance; run `node docs/design/phase-3-1/mockups/contrast-check.js`. Normal text target is **4.5:1**, large text **3:1**, and essential nontext boundaries/state cues **3:1**. These are design-color calculations, not device accessibility results. See [WCAG 2.2](https://www.w3.org/TR/WCAG22/) and its [nontext criterion](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast).
+Run [contrast-check.js](mockups/contrast-check.js) for WCAG relative-luminance calculations. [WCAG 2.2](https://www.w3.org/TR/WCAG22/) specifies 4.5:1 for normal text and 3:1 for large text and essential nontext cues. These are design color calculations, not Android device evidence.
 
-| Pair | Ratio | Intended role |
+| Pair | Ratio | Role |
 | --- | ---: | --- |
-| Ink / canvas | 14.81:1 | Main text |
-| Ink / surface | 16.02:1 | Main text |
-| Secondary / surface | 7.13:1 | Body/supporting text |
-| Secondary / canvas | 6.59:1 | Body/supporting text |
-| Outline / surface | 3.64:1 | Essential field boundary |
-| Primary / surface | 7.81:1 | Link, text button |
-| White / primary | 7.81:1 | Primary button text |
-| Error / surface | 7.33:1 | Error text/boundary |
-| Success / surface | 7.52:1 | Confirmed status |
-| Focus / surface | 6.70:1 | Focus ring |
+| Ink / canvas; ink / white | 14.81:1; 16.02:1 | Main text |
+| Secondary / canvas; secondary / white | 6.59:1; 7.13:1 | Body/helper text |
+| Outline / canvas; outline / white | 3.37:1; 3.64:1 | Essential control boundaries |
+| Forest / white; white / forest | 7.81:1 | Links and default button |
+| Error / white; success / white; focus / white | 7.33:1; 7.52:1; 6.70:1 | Status and ring |
 
-Existing six saved swatches on white: forest 7.81, ocean 6.70, violet 5.38, amber 5.02, rose 5.85, slate 13.16. Proposed custom-color behavior: retain the exact user choice in storage and mark its swatch with a check plus “Selected”; use white or ink on the colored surface when at least 4.5:1. A bright `#F9D65C` uses ink (11.29:1) and ink for text on white because yellow itself is only 1.42:1 there. Dark `#173F35` uses white (11.67:1). Saturated `#FF0066` has no 4.5:1 foreground against either white or ink; proposal is to preserve the entered value but derive `#E00059` for full button surfaces (white text 4.87:1), with ink for text on white. This mapping is **not existing app behavior** and needs owner approval and device testing. Essential selection never depends on color alone.
+Existing swatches on white: forest 7.81, ocean 6.70, violet 5.38, amber 5.02, rose 5.85, slate 13.16. Saved custom bright `#F9D65C` uses **black** on its button (14.80:1); yellow itself is 1.42:1 on white, so links/navigation use safe forest ink. Dark `#173F35` uses white (11.67:1). Saturated `#FF0066` uses **black** (5.44:1); proposed ink would be 4.15:1. Selecting whichever of black/white has at least 4.5:1 preserves arbitrary RGB surfaces. The mockups show all six named swatches, saved bright/dark/saturated custom choices, unapplied preview, invalid hex, selected custom check/label and reset. Selection is not color alone.
 
-## Native component dimensions and behavior
+The browser review checked **computed** outlines and theme button/link pairs in all those variants. The former low-contrast `#AEBDB0` control border is no longer used. Decorative skeleton and separator colors are not presented as essential boundaries.
 
-| Component | Proposed measurement and rule |
+## Native component contract
+
+| Component | Proposed measurement and behavior |
 | --- | --- |
-| Base grid | 8dp rhythm; 4dp half-step. Horizontal gutters 20dp at 390dp, 16dp at 320dp, max content width 680dp on wide phone. |
-| Typography | Screen hero 28sp/1.12, app bar 20sp, section heading 18sp, product title 16sp, body 15sp/1.5, price 20sp semibold, labels 13sp bold, helper 12sp. All Android `sp`, no fixed-height text containers; allow 200% font. |
-| App bar | 56dp minimum plus safe-area inset; back/account/settings each 48 × 48dp target. Brand/title may wrap or ellipsize only in app bar. |
-| Top navigation | Catalog, Explore, Account, Settings labels with icon and active text; 64dp base plus bottom inset. Do not show a purchase tab. Detail/remote pages use back with their parent path. |
-| Search | 52dp minimum, visible label or clear hint, query clear target 48dp, IME search action; preserve 300ms debounce and current title/category semantics. |
-| Category filter | 48dp minimum chip/target; selected check/text and active-filter summary. All and category names retain existing IDs and server order. Horizontal scrolling with accessibility actions. |
-| Product row | One column, 128dp minimum at 100% font, 112 × 112dp crop (`CENTER_CROP`/Glide), 12–16dp radius, 1dp boundary, whole row 48dp+ target. Grow height for long titles/200% font. |
-| Product hero | Width fill, 1.28:1 target crop; descriptive image content name. Placeholder and error same aspect ratio, never collapse content. |
-| Buttons and inputs | 50dp minimum visual height, 48dp touch target, 12dp radius. Persistent labels above fields; password reveal button 48dp and explicit show/hide state. Disable submit only during in-flight request. |
-| Status/feedback | Inline banner with status word, concise cause and one recovery action; preserve retained content when safe. Announce material changes once, avoid announcing skeletons repeatedly. |
-| Skeleton and footer | Match row/image/text geometry; no shimmer requirement. Pagination footer at least 56dp, specific “Load more failed / Retry” or “End of results” copy. |
-| Explore item | Recyclable 64dp minimum row, title + short description, clear action; stable IDs. Render visible rows only, including 100-page directory. |
-| Remote block | Heading 24sp, text 15sp, image 1.5:1 crop, registered action button 50dp minimum. Preserve manifest order/types, registered action allowlist and cache. |
+| Spacing/type | 8dp rhythm with 4dp increments; 19dp catalog gutter at 390dp, 14–16dp at 320dp, content cap 680dp at wider widths. App bar 20sp, screen heading 23–26sp, section heading 18sp, product title 16sp, price 19sp, body 15sp, label 13sp, helper 12sp. Use `sp`, allow 130/200% wrap and scroll. |
+| App bar/navigation | 56dp bar plus status inset. Top-level Shop/Explore/Account/Settings have **no Back arrow**; detail and remote child pages have 48 × 48dp Back. Four labeled tabs use 64dp plus bottom inset; at 200% type, two rows keep all labels readable. Use one consistent native-compatible vector/drawable icon set, not emoji or font symbols. |
+| Search/filter | 50dp search. 48 × 48dp clear-query target preserves selected category. Category chips are 48dp minimum and follow actual server order: All, Electronics, Home & Living, Accessories, Outdoor. The selected chip has check and label. Active filter summary has separate 48dp clear-all. Horizontal chip scrolling exposes later categories without clipped labels. |
+| Product row | Single column, 106dp minimum at 100% type, 88 × 88dp `CENTER_CROP`/Glide image, 16dp radius, `#7D8980` boundary and whole-row target. Stable IDs and granular updates remain. Skeleton row and media match loaded geometry; long titles grow height. |
+| Detail hero | Width fill at 1.28:1; loaded image, skeleton and image-failure placeholder share exact bounds (390 × 304.69dp in browser proposal). Keep the category/title/price/description order and no purchase CTA. |
+| Buttons/fields | 50dp minimum control height, 48dp hit area, 12dp radius, persistent input labels, 48 × 48dp password reveal. During in-flight auth, disable duplicate submit/mode toggle; capacity failure blocks another login until pending revocations clear. |
+| Feedback | Progress, pending, offline, error and success have different text and simple vector shapes. One contextual recovery action; retained product/page content stays visible when safe. Announce material state changes once in native code. |
+| Pagination/Explore/remote | Footer at least 56dp, specific append retry/end wording. Explore uses recyclable ~62dp rows; 100-page specimen displays only eight visible row examples. Remote retains four allowed blocks and five registered actions, manifest order and last-known-good cache. |
 
-Use Glide sizing/caching already present, RecyclerView stable IDs and granular notifications. Avoid nested vertical scrolling for a paged list, per-bind bitmap decode, off-screen page construction and decorative animation. The mockup HTML is only a visual review tool; native measurements and behavior are the implementation contract.
+Keep a shallow native view tree, RecyclerView recycling and Glide sizing/caching. Avoid per-bind image decode, off-screen remote page construction, unnecessary list copies and animated placeholders. HTML is a review artifact only; Android TalkBack, touch, IME, bar insets and performance require later device tests.
 
-## Insets and system bars
+## System bars and insets
 
-On API 24/25, light navigation icons are unavailable, so keep a dark navigation bar with white icons. `SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR` starts at API 26 per [Android View API](https://developer.android.com/reference/android/view/View). For current target SDK devices, Android 15 enforces edge-to-edge and content must handle system-bar and IME insets; app bar, bottom navigation, list padding, and focused fields must stay visible. See Android's [Views edge-to-edge guide](https://developer.android.com/develop/ui/views/layout/edge-to-edge). This is a future native implementation and device verification item.
+API 24/25 cannot request light navigation icons, so use the dark navigation bar and white icons there; the flag starts at API 26 per the [Android View reference](https://developer.android.com/reference/android/view/View). On Android 15 with target SDK 35, edge-to-edge requires explicit bar/IME inset handling for app bar, bottom navigation, list padding and focused fields. See the official [Views edge-to-edge guide](https://developer.android.com/develop/ui/views/layout/edge-to-edge). The mockup keyboard only illustrates reserved space and scrolling.

@@ -17,15 +17,18 @@ function contrast(a, b) {
 }
 const pairs = [
   ['ink', 'canvas'], ['ink', 'surface'], ['secondary', 'surface'],
-  ['secondary', 'canvas'], ['outline', 'surface'], ['primary', 'surface'],
+  ['secondary', 'canvas'], ['outline', 'surface'], ['outline', 'canvas'], ['primary', 'surface'],
   ['error', 'surface'], ['success', 'surface'], ['focus', 'surface'],
   ...['forest', 'ocean', 'violet', 'amber', 'rose', 'slate'].map(x => [x, 'surface'])
 ];
-for (const [a, b] of pairs) console.log(`${a}/${b}: ${contrast(colors[a], colors[b]).toFixed(2)}:1`);
-for (const name of ['bright', 'dark', 'saturated']) {
-  const c = colors[name];
-  const resolved = name === 'saturated' ? '#E00059' : c;
-  const on = contrast(resolved, '#FFFFFF') >= 4.5 ? '#FFFFFF' : '#18241F';
-  console.log(`${name}: selected ${c}, surface ${resolved}, on-accent ${on}, ${contrast(resolved, on).toFixed(2)}:1; original text-on-surface ${contrast(c, colors.surface).toFixed(2)}:1`);
+if(require.main===module){
+  for (const [a, b] of pairs) console.log(`${a}/${b}: ${contrast(colors[a], colors[b]).toFixed(2)}:1`);
+  for (const name of ['forest','ocean','violet','amber','rose','slate','bright', 'dark', 'saturated']) {
+    const c = colors[name];
+    const on = contrast(c, '#000000') >= 4.5 ? '#000000' : '#FFFFFF';
+    const ratio=contrast(c,on);
+    if(ratio<4.5)throw Error(`${name} foreground below 4.5:1`);
+    console.log(`${name}: exact surface ${c}, on-accent ${on}, ${ratio.toFixed(2)}:1; accent-on-white ${contrast(c, colors.surface).toFixed(2)}:1`);
+  }
 }
 module.exports = {contrast, colors};

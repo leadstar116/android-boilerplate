@@ -1,6 +1,6 @@
 # Current UI review — source evidence
 
-Baseline: `3fe2471a88320f4b286f7b5555943d982e0bf1c0` on `master`. This inventory comes from repository source, seed data, the Phase 1 [UI audit](../../audit/UI_UX_AUDIT.md), [architecture guide](../../architecture/ARCHITECTURE.md), [requirements matrix](../../audit/REQUIREMENTS_MATRIX.md), [Phase 2C-R completion](../../implementation/PHASE_2C_R_COMPLETION.md), and the attached independent `Android_Phase2CR_Audit_3fe2471.zip`. The independent host gate passed Gradle APK assembly, 143 tests, lint with zero errors/eight warnings, and instrumentation packaging; **no device screen, accessibility, or performance run is evidenced**. The linked [mockups](mockups/index.html) are design proposals, not screenshots.
+Baseline: `3fe2471a88320f4b286f7b5555943d982e0bf1c0` on `master`, with Phase 3.1 package at `e355021430cb0c170106425de0bdeb59cd805aac`. This inventory comes from repository source, seed data, the Phase 1 [UI audit](../../audit/UI_UX_AUDIT.md), [architecture guide](../../architecture/ARCHITECTURE.md), [requirements matrix](../../audit/REQUIREMENTS_MATRIX.md), [Phase 2C-R completion](../../implementation/PHASE_2C_R_COMPLETION.md), and the attached independent Phase 2C-R and Phase 3.1 audit ZIPs. The former host gate passed Gradle APK assembly, 143 tests, lint with zero errors/eight warnings, and instrumentation packaging. The latter passed design source scope/offline integrity but held final approval for D1–D8 corrections. **No device screen, accessibility or performance run is evidenced.** The linked [mockups](mockups/index.html) are browser design proposals, not installed-app screenshots.
 
 ## Existing UI and data map
 
@@ -19,6 +19,8 @@ Baseline: `3fe2471a88320f4b286f7b5555943d982e0bf1c0` on `master`. This inventory
 
 The app name is **Everyday Shop**. Existing sample products include Wireless Headphones ($12.99, Electronics), Cotton Throw ($20.30, Home & Living), Canvas Tote ($27.61, Accessories), Trail Bottle ($34.92, Outdoor), and Ceramic Mug ($49.54, Home & Living). The Cotton Throw description in the mockup is the current sample description. Current product image paths resolve to four 640 × 420 category illustrations in `server/public/images/category-1.png` through `category-4.png`, rather than product photography. Those four files are copied into `mockups/assets/current-category-*.png`. The proposed product photographs are **original concept assets** and do not exist in the current API or APK. Their use in the app would need a separate asset decision and reviewed implementation.
 
+The seeded category order is All, Electronics, Home & Living, Accessories, Outdoor. The 120 seeded products sort by ascending ID; the unfiltered first three are IDs 1–3. A “mug” title query within Home & Living matches IDs 6, 38, 70 and 102 (the base item and three editions). The revised mockup models this exact subset and puts the first-three-of-120 disclosure outside the phone. Current-image and concept-image modes are separate.
+
 The current remote manifest contains Discover and About logical pages. The Discover page has a heading, supporting text, an image path `/images/category-2.png`, and buttons to Shop home & living and About this shop. The mockup's richer typography is a renderer proposal only; the same four block types and five registered action types remain the contract.
 
 ## Navigation, lifecycle and data boundaries
@@ -27,10 +29,12 @@ The current remote manifest contains Discover and About logical pages. The Disco
 
 Category data has a verified SQLite cache. Product data has no equivalent offline cache, so a cold offline catalog may show cached category choices **without** product results. Remote pages and the directory can show last-known-good cached content. Account verification while offline cannot be described as signed in. Local sign-out with pending server revocation cannot be described as complete on the server. These distinctions drive the explicit mockup states.
 
-## Source-observed gaps to address during Phase 3.2
+`CatalogActivity.renderCategories` already reports category refresh loading/failure independently of product rows, with retry on the category status; the revised visual keeps those rows visible. `RemoteActivity` chooses different unsupported/invalid copy when `state.data` is present or absent, so both cached and no-cache visuals are required. `AuthState.Kind` additionally includes `CAPACITY_ERROR`, `SIGNING_OUT` and `REVOKING`; `AuthController` exposes pending-revocation retry and local reset. The revised [state matrix](SCREEN_SPECIFICATIONS.md#authentication-presentation-matrix) covers user/pending combinations and local/server failure distinctions.
+
+## Source-observed gaps for later native gates
 
 - Replace implicit icon-only meanings with accessible names, selected-state text, and 48dp touch areas. Existing `setContentDescription` calls cover some images/list rows, but a full TalkBack order and announcement audit is still needed.
 - Keep explicit labels above email, password and custom color fields; associate inline validation with its field and announce changes once. At 200% font scale, let labels, errors and buttons wrap and let the content scroll above the keyboard.
-- Maintain a single-column product list at 320–390dp: it preserves readable title, category and price, and its row geometry matches current RecyclerView paging. A wide-phone layout may increase gutters and image size without switching to a second interaction model.
+- Maintain a single-column product list at 320–470dp: it preserves readable title, category and price, and its row geometry matches current RecyclerView paging. The 390dp browser proposal fits three complete rows at 100% type without shrinking targets; native layout must be measured independently.
 - Keep loading placeholders the same geometry as final tiles and remote blocks; offer one contextual retry for first-page and append failures. Preserve retained content on refresh failure.
 - Verify system bar insets, keyboard, rotation, contrast, color selection, image error, 10k-product scrolling and 100-page Explore on devices after implementation. No source review or browser mockup proves those outcomes.
