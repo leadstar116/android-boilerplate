@@ -24,7 +24,8 @@ public final class RemoteLiveProbe {
             ScreenManifest second=ScreenManifest.parseModern(added.raw);
             if(added.status!=200||!second.pages.containsKey("ideas")||
                 Long.parseLong(added.generation)<=Long.parseLong(baseline.generation))throw new IllegalStateException("New page missing");
-            operator(args[1],args[2],"rollback","--variant","v2/core-v1","--revision-id",oldId);
+            operator(args[1],args[2],"rollback","--variant","v2/core-v1","--revision-id",oldId,
+                "--expected-digest",baseline.digest);
             ApiClient.Response restored=api.request("GET",path,null,null,added.etag);
             ScreenManifest third=ScreenManifest.parseModern(restored.raw);
             if(restored.status!=200||third.pages.containsKey("ideas")||

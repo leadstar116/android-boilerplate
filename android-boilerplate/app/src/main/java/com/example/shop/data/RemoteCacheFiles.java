@@ -6,6 +6,8 @@ import com.example.shop.update.RemoteCache;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
 
 /** Each generation is a separate Android AtomicFile; a failed write leaves the other slot usable. */
 final class RemoteCacheFiles implements RemoteCache.Store {
@@ -16,7 +18,17 @@ final class RemoteCacheFiles implements RemoteCache.Store {
             new AtomicFile(new File(directory,"screens-v2-1.json"))};
     }
     @Override public byte[] read(int slot) throws Exception {
-        try{return slots[slot].readFully();}catch(FileNotFoundException missing){return null;}
+        try(InputStream input=slots[slot].openRead();ByteArrayOutputStream output=new ByteArrayOutputStream()){
+            byte[] buffer=new byte[8192];int count,total=0;
+            while((count=input.read(buffer))!=-1){
+                total+=count;if(total>RemoteCache.MAX_RECORD_BYTES)throw new RemoteCache.CorruptSlot();
+                output.write(buffer,0,count);
+            }
+            return output.toByteArray();
+        }catch(FileNotFoundException missing){
+            if(slots[slot].getBaseFile().exists())throw missing;
+            return null;
+        }
     }
     @Override public void write(int slot,byte[] bytes) throws Exception {
         AtomicFile file=slots[slot];FileOutputStream output=null;

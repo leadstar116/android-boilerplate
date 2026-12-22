@@ -63,7 +63,7 @@ public final class ScreenRepository {
             RequestContext.checkCurrent();
             if(mine!=intent.get())return cached();
             try{return cache.put(candidate).manifest;}
-            catch(IllegalStateException older){
+            catch(RemoteCache.StalePublication older){
                 RemoteCache.Record good=cache.modern();if(good!=null&&good.generation>=candidate.generation)return good.manifest;
                 throw older;
             }

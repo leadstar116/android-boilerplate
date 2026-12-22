@@ -45,7 +45,7 @@ public final class ScreenManifest {
     private static JSONArray array(Object value) throws JSONException {if(!(value instanceof JSONArray))throw invalid();return (JSONArray)value;}
     private static String string(JSONObject value,String name,int max) throws JSONException {
         Object raw=value.get(name);if(!(raw instanceof String))throw invalid();
-        String text=(String)raw;if(text.isEmpty()||text.length()>max)throw invalid();
+        String text=(String)raw;if(text.isEmpty()||text.length()>max||text.trim().isEmpty())throw invalid();
         for(int i=0;i<text.length();i++){
             char c=text.charAt(i);if(c<32||c==127)throw invalid();
             if(Character.isHighSurrogate(c)){if(++i>=text.length()||!Character.isLowSurrogate(text.charAt(i)))throw invalid();}
@@ -59,7 +59,11 @@ public final class ScreenManifest {
     private static long positiveId(JSONObject value,String name) throws JSONException {
         Object raw=value.get(name);long number;
         if(raw instanceof Integer||raw instanceof Long)number=((Number)raw).longValue();
-        else if(raw instanceof BigInteger){try{number=((BigInteger)raw).longValueExact();}catch(ArithmeticException error){throw invalid();}}
+        else if(raw instanceof BigInteger){
+            BigInteger large=(BigInteger)raw;
+            if(large.signum()<0||large.compareTo(BigInteger.valueOf(MAX_ID))>0)throw invalid();
+            number=large.longValue(); // bounded above before conversion; available on API 24
+        }
         else throw invalid();
         if(number<1||number>MAX_ID)throw invalid();return number;
     }

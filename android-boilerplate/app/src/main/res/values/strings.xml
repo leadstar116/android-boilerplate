@@ -78,7 +78,6 @@
     <string name="pages_invalid">Page update could not be verified · Saved pages remain available</string>
     <string name="pages_unsupported_empty">This page update needs a newer app · Tap to retry</string>
     <string name="pages_invalid_empty">Page update could not be verified · Tap to retry</string>
-    <string name="discover">Discover</string>
     <string name="no_pages">No pages available.</string>
     <string name="page_missing">This page is no longer available.</string>
     <string name="reset_local_session">Reset local account state</string>

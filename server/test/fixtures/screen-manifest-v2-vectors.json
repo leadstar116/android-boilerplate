@@ -25,6 +25,11 @@
       "name": "empty",
       "raw": "{\"schemaVersion\":2,\"revision\":\"empty\",\"pages\":[]}",
       "sha256": "8fe23be2a88a0268c03e00ba13946b48a5fd83dd89d009fd19dd0e6a6a3765e6"
+    },
+    {
+      "name": "leading-trailing-unicode",
+      "raw": "{\"schemaVersion\":2,\"revision\":\" rev \",\"pages\":[{\"id\":\"cafe\",\"title\":\" Café 😀 \",\"blocks\":[{\"type\":\"heading\",\"text\":\" Welcome \"},{\"type\":\"text\",\"text\":\" \"}]}]}",
+      "sha256": "d2d27d89d0c0f024029e425c22ebc9e138cd921fc7b965de6ddc871637d549c4"
     }
   ],
   "invalid": [
@@ -59,8 +64,33 @@
     {
       "name": "unpaired-surrogate",
       "raw": "{\"schemaVersion\":2,\"revision\":\"x\",\"pages\":[{\"id\":\"x\",\"title\":\"\\ud800\",\"blocks\":[]}]}"
+    },
+    {
+      "name": "blank-revision",
+      "raw": "{\"schemaVersion\":2,\"revision\":\"   \",\"pages\":[]}"
+    },
+    {
+      "name": "blank-title",
+      "raw": "{\"schemaVersion\":2,\"revision\":\"x\",\"pages\":[{\"id\":\"x\",\"title\":\"   \",\"blocks\":[]}]}"
+    },
+    {
+      "name": "blank-heading",
+      "raw": "{\"schemaVersion\":2,\"revision\":\"x\",\"pages\":[{\"id\":\"x\",\"title\":\"X\",\"blocks\":[{\"type\":\"heading\",\"text\":\"   \"}]}]}"
+    },
+    {
+      "name": "blank-button",
+      "raw": "{\"schemaVersion\":2,\"revision\":\"x\",\"pages\":[{\"id\":\"x\",\"title\":\"X\",\"blocks\":[{\"type\":\"button\",\"text\":\"   \",\"action\":{\"type\":\"catalog\"}}]}]}"
+    },
+    {
+      "name": "long-max-plus-one",
+      "raw": "{\"schemaVersion\":2,\"revision\":\"x\",\"pages\":[{\"id\":\"x\",\"title\":\"X\",\"blocks\":[{\"type\":\"button\",\"text\":\"Go\",\"action\":{\"type\":\"product\",\"productId\":9223372036854775808}}]}]}"
+    },
+    {
+      "name": "numeric-string",
+      "raw": "{\"schemaVersion\":2,\"revision\":\"x\",\"pages\":[{\"id\":\"x\",\"title\":\"X\",\"blocks\":[{\"type\":\"button\",\"text\":\"Go\",\"action\":{\"type\":\"product\",\"productId\":\"1\"}}]}]}"
     }
   ],
   "invalidUtf8Hex": "7bff7d",
+  "invalidBomHex": "efbbbf7b22736368656d6156657273696f6e223a322c227265766973696f6e223a2231222c227061676573223a5b7b226964223a22646973636f766572222c227469746c65223a22446973636f766572222c22626c6f636b73223a5b7b2274797065223a2268656164696e67222c2274657874223a2248656c6c6f227d5d7d5d7d",
   "oversizeBytes": 262145
 }

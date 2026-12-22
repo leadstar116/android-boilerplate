@@ -74,7 +74,8 @@ function keys(value,required,optional=[]){
   if(required.some(k=>!Object.hasOwn(value,k))||actual.some(k=>!required.includes(k)&&!optional.includes(k)))invalid('screens.fields');
 }
 function text(value,max){
-  if(typeof value!=='string'||value.length<1||value.length>max||/[\u0000-\u001f\u007f]/.test(value))invalid('screens.text');
+  if(typeof value!=='string'||value.length<1||value.length>max||/[\u0000-\u001f\u007f]/.test(value)||
+    !Array.from(value).some(c=>c.charCodeAt(0)>0x20))invalid('screens.text');
   return value;
 }
 function identifier(value){if(!ID.test(text(value,64)))invalid('screens.id');return value;}
@@ -90,6 +91,7 @@ function validateManifest(raw,variant){
   if(!['v1','v2/core-v1'].includes(variant))invalid('screens.variant');
   const bytes=Buffer.isBuffer(raw)?raw:Buffer.from(raw,'utf8');
   if(bytes.length>(variant==='v1'?65536:262144))invalid('screens.bytes');
+  if(bytes.length>=3&&bytes[0]===0xef&&bytes[1]===0xbb&&bytes[2]===0xbf)invalid('screens.bom');
   let decoded;try{decoded=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{invalid('screens.utf8');}
   const document=strictJson(decoded);
   keys(document,['schemaVersion','revision','pages']);

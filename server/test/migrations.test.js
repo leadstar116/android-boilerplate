@@ -5,7 +5,7 @@ const os=require('node:os');
 const path=require('node:path');
 const Database=require('better-sqlite3');
 const {openDb}=require('../src/db');
-const {signature,LEGACY_SQL,CHECKSUM}=require('../src/migrations');
+const {signature,LEGACY_SQL,CHECKSUM,V2_SQL,V2_CHECKSUM}=require('../src/migrations');
 const legacy=fs.readFileSync(path.join(__dirname,'fixtures','legacy-v0.sql'),'utf8');
 function fixture(){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'shop-migrate-'));
@@ -33,7 +33,7 @@ test('fresh and populated legacy databases converge; repeat open preserves all r
     const upgraded=openDb(old.filename),newDb=openDb(fresh.filename);
     assert.deepEqual(rows(upgraded),before);
     assert.deepEqual(signature(upgraded),signature(newDb));
-    assert.equal(upgraded.pragma('user_version',{simple:true}),2);
+    assert.equal(upgraded.pragma('user_version',{simple:true}),3);
     assert.deepEqual(upgraded.pragma('foreign_key_check'),[]);
     assert.equal(upgraded.pragma('integrity_check')[0].integrity_check,'ok');
     upgraded.close();newDb.close();
@@ -118,8 +118,33 @@ test('v1-to-v2 migration is additive and failed screen DDL rolls back to valid v
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n,1);
     assert.equal(db.prepare("SELECT value FROM metadata WHERE key='custom'").get().value,'retain-me');
     db.close();db=openDb(file.filename);
-    assert.equal(db.pragma('user_version',{simple:true}),2);
-    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n,2);
+    assert.equal(db.pragma('user_version',{simple:true}),3);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n,3);
     assert.equal(db.prepare("SELECT value FROM metadata WHERE key='custom'").get().value,'retain-me');
+  }finally{db?.close();file.cleanup();}
+});
+test('populated real v2 allocation migration bounds historical IDs and rolls back failure',()=>{
+  const file=fixture();let db;
+  try{
+    db=new Database(file.filename);db.exec(LEGACY_SQL);db.exec('CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL)');
+    db.exec(V2_SQL);db.prepare('INSERT INTO schema_migrations VALUES(1,?,1)').run(CHECKSUM);
+    db.prepare('INSERT INTO schema_migrations VALUES(2,?,2)').run(V2_CHECKSUM);
+    db.pragma('user_version = 2');db.pragma('foreign_keys = ON');
+    db.prepare('INSERT INTO metadata VALUES(?,?)').run('custom','retain-me');
+    const raw=Buffer.from('{"schemaVersion":2,"revision":"old","pages":[]}');
+    const digest=require('../src/screen-manifest').sha256(raw);
+    db.prepare('INSERT INTO screen_revisions VALUES(?,?,?,?,?,?)').run(5,'v2/core-v1',digest,raw,'old',1);
+    db.prepare('INSERT INTO screen_publications VALUES(?,?,?,?)').run('v2/core-v1',17,5,2);
+    db.prepare('INSERT INTO screen_current VALUES(?,?)').run('v2/core-v1',17);
+    db.close();db=null;
+    assert.throws(()=>openDb(file.filename,{afterAllocator:()=>{throw new Error('allocator-injected');}}),/allocator-injected/);
+    db=new Database(file.filename);assert.equal(db.pragma('user_version',{simple:true}),2);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='screen_revision_allocator'").get().n,0);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM schema_migrations').get().n,2);db.close();db=null;
+    db=openDb(file.filename);assert.equal(db.pragma('user_version',{simple:true}),3);
+    assert.equal(db.prepare('SELECT high_water FROM screen_revision_allocator').get().high_water,17);
+    assert.equal(db.prepare("SELECT value FROM metadata WHERE key='custom'").get().value,'retain-me');
+    assert.equal(db.prepare('SELECT revision_id FROM screen_current c JOIN screen_publications p USING(variant,generation)').get().revision_id,5);
+    db.close();db=openDb(file.filename);assert.equal(db.prepare('SELECT high_water FROM screen_revision_allocator').get().high_water,17);
   }finally{db?.close();file.cleanup();}
 });

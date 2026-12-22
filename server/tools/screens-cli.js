@@ -10,7 +10,7 @@ function options(argv){
   if(!['validate','dry-run','publish','list','current','rollback'].includes(command))throw new Error('screens.command');
   const out={command};
   for(let i=0;i<rest.length;i+=2){
-    const name=rest[i];if(!['--variant','--file','--db','--revision-id'].includes(name)||!rest[i+1]||out[name])throw new Error('screens.option');
+    const name=rest[i];if(!['--variant','--file','--db','--revision-id','--expected-digest'].includes(name)||!rest[i+1]||out[name])throw new Error('screens.option');
     out[name]=rest[i+1];
   }
   out.variant=out['--variant']??'v2/core-v1';
@@ -32,7 +32,7 @@ function main(argv){
     }
     if(o.command==='rollback'){
       const id=Number(o['--revision-id']);
-      const result=store.rollback(o.variant,id);
+      const result=store.rollback(o.variant,id,o['--expected-digest']);
       return {variant:o.variant,generation:result.generation,revisionId:result.revisionId,digest:result.digest};
     }
     if(o.command==='list')return {variant:o.variant,history:store.list(o.variant)};
