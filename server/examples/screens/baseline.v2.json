@@ -1,0 +1,1 @@
+{"schemaVersion":2,"revision":"baseline-v2","pages":[{"id":"discover","title":"Discover","blocks":[{"type":"heading","text":"Everyday favorites"},{"type":"button","text":"About","action":{"type":"screen","screenId":"about"}}]},{"id":"about","title":"About","blocks":[{"type":"text","text":"A page delivered by the API."}]}]}

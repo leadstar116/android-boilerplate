@@ -8,7 +8,7 @@ const {createApp}=require('../src/app');
 let db,server,base,deleteCount=0,wireLogouts=0,failDeletes=false,dropNextLogout=false;
 before(async()=>{
   db=openDb(':memory:');
-  const store={prepare(sql){
+  const store={transaction:db.transaction.bind(db),prepare(sql){
     if(sql==='DELETE FROM sessions WHERE token_hash=?'){
       deleteCount++;
       if(failDeletes)throw new Error('simulated database failure');

@@ -1,11 +1,12 @@
 const express=require('express');
 const helmet=require('helmet');
 const { rateLimit }=require('express-rate-limit');
-const fs=require('node:fs');
 const path=require('node:path');
 const { categoryRecord,sha256 }=require('./db');
 const {snapshotHash}=require('./categoryHash');
 const { hashPassword,verifyPassword,newSession,authenticate }=require('./auth');
+const {createScreenStore}=require('./screen-store');
+const {validateManifest}=require('./screen-manifest');
 const validId=v=>typeof v==='string'&&/^\d+$/.test(v)&&Number.isSafeInteger(Number(v))&&Number(v)>0;
 const run=fn=>(req,res,next)=>Promise.resolve().then(()=>fn(req,res,next)).catch(next);
 const dummyHash='00000000000000000000000000000000:'+ '0'.repeat(128);
@@ -14,14 +15,8 @@ function credentials(body) {
   const password=body?.password;
   return email.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)&&typeof password==='string'&&password.length>=8&&password.length<=128?{email,password}:null;
 }
-function sendCached(req,res,data) {
-  const raw=JSON.stringify(data);
-  const etag='"'+sha256(raw)+'"';
-  res.set({'ETag':etag,'Cache-Control':'no-cache'});
-  if(req.get('If-None-Match')===etag) return res.status(304).end();
-  res.type('json').send(raw);
-}
 function createApp(db,{screenFile=path.join(__dirname,'..','config','screens.json'),authRateLimit=20}={}) {
+  const screens=createScreenStore(db);screens.bootstrap(screenFile);
   const app=express();app.disable('x-powered-by');
   app.set('etag',false);
   app.use(helmet());
@@ -59,11 +54,23 @@ function createApp(db,{screenFile=path.join(__dirname,'..','config','screens.jso
     if(!product)return res.status(404).json({error:'Product not found'});
     res.json(product);
   });
-  app.get('/api/v1/screens',run(async(req,res)=>{
-    const info=await fs.promises.stat(screenFile);
-    if(info.size>65536)throw new Error('Screen manifest too large');
-    sendCached(req,res,JSON.parse(await fs.promises.readFile(screenFile,'utf8')));
-  }));
+  function serveScreen(req,res,variant){
+    const item=screens.current(variant);
+    if(!item)return res.status(503).json({error:'screens_unavailable'});
+    if(validateManifest(item.raw,variant).digest!==item.digest)throw new Error('screens.current_corrupt');
+    const etag='"'+item.digest+'"';
+    res.set({'ETag':etag,'Cache-Control':'no-cache'});
+    res.set({'X-Screen-SHA256':item.digest,
+      'X-Screen-Revision-Id':String(item.revisionId),'X-Screen-Generation':String(item.generation)});
+    if(req.get('If-None-Match')===etag)return res.status(304).end();
+    return res.status(200).set('Content-Type','application/json; charset=utf-8').send(item.raw);
+  }
+  app.get('/api/v1/screens',(req,res)=>serveScreen(req,res,'v1'));
+  app.get('/api/v1/screens/v2',(req,res)=>{
+    if(Object.keys(req.query).length!==1||req.query.capabilities!=='core-v1')
+      return res.status(406).json({error:'unsupported_screen_capabilities'});
+    return serveScreen(req,res,'v2/core-v1');
+  });
   app.use('/api/v1/auth',(req,res,next)=>{res.set('Cache-Control','no-store');next();});
   const limiter=rateLimit({windowMs:15*60*1000,limit:authRateLimit,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Too many authentication attempts. Try again later.'}});
   app.post('/api/v1/auth/register',limiter,run(async(req,res)=>{

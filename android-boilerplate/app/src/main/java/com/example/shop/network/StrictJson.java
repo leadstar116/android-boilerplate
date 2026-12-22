@@ -8,13 +8,16 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Bounded RFC 8259 parser before endpoint validators see a response. */
-final class StrictJson {
+public final class StrictJson {
     private static final int MAX_DEPTH=64,MAX_VALUES=100_000;
     private final String text;
+    private final int maxDepth,maxValues;
     private int index,values;
-    private StrictJson(String text){this.text=text;}
-    static JSONObject object(String text) throws NetworkFailure {
-        StrictJson parser=new StrictJson(text);
+    private StrictJson(String text,int maxDepth,int maxValues){this.text=text;this.maxDepth=maxDepth;this.maxValues=maxValues;}
+    public static JSONObject object(String text) throws NetworkFailure {return object(text,MAX_DEPTH,MAX_VALUES);}
+    public static JSONObject object(String text,int maxDepth,int maxValues) throws NetworkFailure {
+        if(maxDepth<1||maxDepth>MAX_DEPTH||maxValues<1||maxValues>MAX_VALUES)throw new IllegalArgumentException("Invalid JSON limits");
+        StrictJson parser=new StrictJson(text,maxDepth,maxValues);
         Object value=parser.value(0);parser.whitespace();
         if(!(value instanceof JSONObject)||parser.index!=text.length())throw parser.invalid();
         return (JSONObject)value;
@@ -26,7 +29,7 @@ final class StrictJson {
     private char next(){return index<text.length()?text.charAt(index):0;}
     private void expect(char c) throws NetworkFailure {if(next()!=c)throw invalid();index++;}
     private Object value(int depth) throws NetworkFailure {
-        if(depth>MAX_DEPTH||++values>MAX_VALUES)throw invalid();
+        if(depth>maxDepth||++values>maxValues)throw invalid();
         whitespace();char c=next();
         if(c=='{')return objectValue(depth);
         if(c=='[')return arrayValue(depth);

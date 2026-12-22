@@ -1,0 +1,66 @@
+{
+  "schema": "screen-manifest-v2-vectors.v1",
+  "valid": [
+    {
+      "name": "ascii",
+      "raw": "{\"schemaVersion\":2,\"revision\":\"1\",\"pages\":[{\"id\":\"discover\",\"title\":\"Discover\",\"blocks\":[{\"type\":\"heading\",\"text\":\"Hello\"}]}]}",
+      "sha256": "4ed3095264fa9eb15c3335ac65bf1bfb8b94fdf7a10e592c675d5c47c90b9148"
+    },
+    {
+      "name": "unicode",
+      "raw": "{\"schemaVersion\":2,\"revision\":\"2\",\"pages\":[{\"id\":\"cafe\",\"title\":\"Café 😀\",\"blocks\":[{\"type\":\"text\",\"text\":\"中文 café\"}]}]}",
+      "sha256": "cb233b17619001f8d207cd715edddc61b50e9f298beababe046f7960d2afe1f5"
+    },
+    {
+      "name": "ordering",
+      "raw": "{\"pages\":[{\"blocks\":[],\"title\":\"About\",\"id\":\"about\"}],\"revision\":\"ordered\",\"schemaVersion\":2}",
+      "sha256": "cb2562af0e86b317d7eef88cd55fbf7fd1c7fba2658ea5891a1d6a75653225f2"
+    },
+    {
+      "name": "safe-max-id",
+      "raw": "{\"schemaVersion\":2,\"revision\":\"max\",\"pages\":[{\"id\":\"item\",\"title\":\"Item\",\"blocks\":[{\"type\":\"button\",\"text\":\"Open\",\"action\":{\"type\":\"product\",\"productId\":9007199254740991}}]}]}",
+      "sha256": "fcac6f559e1f766f8808be0a8230e2b996b14691898966c9f690b024563ce7c7"
+    },
+    {
+      "name": "empty",
+      "raw": "{\"schemaVersion\":2,\"revision\":\"empty\",\"pages\":[]}",
+      "sha256": "8fe23be2a88a0268c03e00ba13946b48a5fd83dd89d009fd19dd0e6a6a3765e6"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "duplicate-key",
+      "raw": "{\"schemaVersion\":2,\"schemaVersion\":2,\"revision\":\"x\",\"pages\":[]}"
+    },
+    {
+      "name": "fractional-id",
+      "raw": "{\"schemaVersion\":2,\"revision\":\"x\",\"pages\":[{\"id\":\"x\",\"title\":\"X\",\"blocks\":[{\"type\":\"button\",\"text\":\"Go\",\"action\":{\"type\":\"product\",\"productId\":1.0}}]}]}"
+    },
+    {
+      "name": "unsafe-id",
+      "raw": "{\"schemaVersion\":2,\"revision\":\"x\",\"pages\":[{\"id\":\"x\",\"title\":\"X\",\"blocks\":[{\"type\":\"button\",\"text\":\"Go\",\"action\":{\"type\":\"product\",\"productId\":9007199254740992}}]}]}"
+    },
+    {
+      "name": "external-image",
+      "raw": "{\"schemaVersion\":2,\"revision\":\"x\",\"pages\":[{\"id\":\"x\",\"title\":\"X\",\"blocks\":[{\"type\":\"image\",\"path\":\"https://example.test/p.png\"}]}]}"
+    },
+    {
+      "name": "encoded-traversal",
+      "raw": "{\"schemaVersion\":2,\"revision\":\"x\",\"pages\":[{\"id\":\"x\",\"title\":\"X\",\"blocks\":[{\"type\":\"image\",\"path\":\"/images/%2e%2e/x.png\"}]}]}"
+    },
+    {
+      "name": "unresolved-link",
+      "raw": "{\"schemaVersion\":2,\"revision\":\"x\",\"pages\":[{\"id\":\"x\",\"title\":\"X\",\"blocks\":[{\"type\":\"button\",\"text\":\"Go\",\"action\":{\"type\":\"screen\",\"screenId\":\"missing\"}}]}]}"
+    },
+    {
+      "name": "unknown-field",
+      "raw": "{\"schemaVersion\":2,\"revision\":\"x\",\"pages\":[],\"execute\":\"no\"}"
+    },
+    {
+      "name": "unpaired-surrogate",
+      "raw": "{\"schemaVersion\":2,\"revision\":\"x\",\"pages\":[{\"id\":\"x\",\"title\":\"\\ud800\",\"blocks\":[]}]}"
+    }
+  ],
+  "invalidUtf8Hex": "7bff7d",
+  "oversizeBytes": 262145
+}

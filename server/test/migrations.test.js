@@ -5,7 +5,7 @@ const os=require('node:os');
 const path=require('node:path');
 const Database=require('better-sqlite3');
 const {openDb}=require('../src/db');
-const {signature}=require('../src/migrations');
+const {signature,LEGACY_SQL,CHECKSUM}=require('../src/migrations');
 const legacy=fs.readFileSync(path.join(__dirname,'fixtures','legacy-v0.sql'),'utf8');
 function fixture(){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'shop-migrate-'));
@@ -33,7 +33,7 @@ test('fresh and populated legacy databases converge; repeat open preserves all r
     const upgraded=openDb(old.filename),newDb=openDb(fresh.filename);
     assert.deepEqual(rows(upgraded),before);
     assert.deepEqual(signature(upgraded),signature(newDb));
-    assert.equal(upgraded.pragma('user_version',{simple:true}),1);
+    assert.equal(upgraded.pragma('user_version',{simple:true}),2);
     assert.deepEqual(upgraded.pragma('foreign_key_check'),[]);
     assert.equal(upgraded.pragma('integrity_check')[0].integrity_check,'ok');
     upgraded.close();newDb.close();
@@ -102,4 +102,24 @@ test('SQLite-looking user objects reject fresh, legacy and versioned files witho
       assert.equal(db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name LIKE 'sqlite_autoindex%'").get().n>0,kind!=='fresh');
     }finally{if(db)db.close();file.cleanup();}
   }
+});
+test('v1-to-v2 migration is additive and failed screen DDL rolls back to valid v1',()=>{
+  const file=fixture();let db;
+  try{
+    db=new Database(file.filename);db.exec(LEGACY_SQL);
+    db.exec('CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL)');
+    db.prepare('INSERT INTO schema_migrations VALUES(1,?,123)').run(CHECKSUM);
+    db.pragma('user_version = 1');
+    db.prepare('INSERT INTO metadata VALUES(?,?)').run('custom','retain-me');db.close();db=null;
+    assert.throws(()=>openDb(file.filename,{afterScreens:()=>{throw new Error('screen-injected');}}),/screen-injected/);
+    db=new Database(file.filename);
+    assert.equal(db.pragma('user_version',{simple:true}),1);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name='screen_revisions'").get().n,0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n,1);
+    assert.equal(db.prepare("SELECT value FROM metadata WHERE key='custom'").get().value,'retain-me');
+    db.close();db=openDb(file.filename);
+    assert.equal(db.pragma('user_version',{simple:true}),2);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n,2);
+    assert.equal(db.prepare("SELECT value FROM metadata WHERE key='custom'").get().value,'retain-me');
+  }finally{db?.close();file.cleanup();}
 });

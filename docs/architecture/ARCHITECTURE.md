@@ -1,4 +1,4 @@
-# Android architecture through Phase 2B.2
+# Android architecture through Phase 2C
 
 ## Technology and ownership
 
@@ -86,6 +86,16 @@ Phase 2B.4-R makes local sign-out an independent operation: after the encrypted 
 
 Ordinary reads never generate a replacement Keystore key when encrypted state or a legacy preference already exists. A missing key, incompatible key, tampered ciphertext, unknown version, or transient I/O failure reports a storage error without deleting the state. Only the user's confirmed reset probes the alias, rotates it if absent or unusable, writes and verifies a new authoritative empty file, then removes the legacy preference. A valid key is retained through a corruption reset. If that write fails, success is not reported. Rotating an unusable key necessarily makes old encrypted pending tokens unrecoverable; the UI warning describes server TTL. Isolated device tests use unique test aliases for destructive key scenarios and never delete the production alias.
 
+## Phase 2C declarative remote screens
+
+`/api/v1/screens` remains the v1 representation for installed older APKs. The explicit `/api/v1/screens/v2?capabilities=core-v1` route selects a modern 100-page representation using only the installed heading, text, image and button renderers and their five typed actions. Both formats have strict field, type, byte, structural and same-origin image-path limits. `ScreenManifest.parse` continues to parse v1; `parseModern` independently validates v2 with bounded `StrictJson`. `ApiClient.Response.raw` retains exact decoded UTF-8 response bytes for SHA-256 validation before any `JSONObject` reserialization. The contract and compatibility policy are in [REMOTE_SCREENS.md](../api/REMOTE_SCREENS.md).
+
+SQLite migration v2 adds immutable screen revisions, publication generations and a current pointer without touching catalog/auth rows or the v1 migration checksum. `ScreenStore` validates before its immediate transaction, advances the pointer atomically and retains the last ten publication events per variant. A rollback creates a later generation pointing at an earlier valid revision. Server restart uses the pointer and never silently imports a changed seed file. Publication is an operator-only local CLI; the public GET routes are read-only. Variant-specific strong ETags are hashes of the exact served bytes, and 304 carries generation metadata even when content bytes are unchanged.
+
+The Android `ScreenRepository` owns refresh intent ordering and delegates two-slot persistence to `RemoteCache`. `RemoteCacheFiles` writes each slot through `AtomicFile`; every read independently checks variant, schema, digest, ETag and metadata. A corrupt newest slot leaves a prior verified slot usable. The old `screens/json` preference migrates only after atomic readback, and its old ETag is discarded because it may describe bytes before reserialization. A modern ETag is sent only with a valid modern cache. An unexpected cacheless 304 gets one unconditional retry. Stale, cancelled, malformed, incompatible and lower-generation responses never replace a better cache. `RemoteController` keeps last valid content and distinguishes validation from unsupported updates. No repository lock spans HTTP.
+
+`RemoteActivity` remains the one native host for logical pages. Its Explore directory is a `RecyclerView` with stable page IDs and granular updates, so 100 pages do not create 100 views. A fixed `RemoteBlockRenderer` registry dispatches only the four compiled renderer IDs; image paths are validated and Glide decode is bounded. `AppNavigator` still dispatches only the five compiled actions. Removing the displayed page shows a safe Explore recovery control. New native capabilities still require a new APK; these data-only pages do not.
+
 ## Verification boundary and deferred work
 
-Phase 2B.2 test history is recorded in [the original completion report](../implementation/PHASE_2B_2_COMPLETION.md), and the current checks in [the remediation record](../implementation/PHASE_2B_2_R_COMPLETION.md). The independent audit compiled the prior commit but ran no device tests. The remediated Android code and instrumentation still require online compilation and API 24/current-device execution. Remote configuration protocol changes and UI redesign remain outside this phase.
+Phase 2B.4-R was accepted at the independent host build gate; device Keystore/runtime evidence remains open. Phase 2C local Node and isolated JVM results are recorded in [the completion report](../implementation/PHASE_2C_COMPLETION.md). The online Android compilation/lint/APK gate and API 24/current device install-once sequence remain pending. Phase 3 visual design and production TLS/publication controls are separate gates.

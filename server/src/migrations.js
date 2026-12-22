@@ -24,41 +24,69 @@ const LEGACY_SQL=`
 `;
 const V1_SQL='CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL)';
 const CHECKSUM=createHash('sha256').update(LEGACY_SQL+'\n'+V1_SQL).digest('hex');
+const V2_SQL=`
+CREATE TABLE screen_revisions (
+  id INTEGER PRIMARY KEY, variant TEXT NOT NULL CHECK(variant IN ('v1','v2/core-v1')),
+  digest TEXT NOT NULL CHECK(length(digest)=64), raw BLOB NOT NULL,
+  editor_revision TEXT NOT NULL, created_at INTEGER NOT NULL,
+  UNIQUE(variant,digest), UNIQUE(variant,id)
+);
+CREATE TABLE screen_publications (
+  variant TEXT NOT NULL CHECK(variant IN ('v1','v2/core-v1')),
+  generation INTEGER NOT NULL CHECK(generation>0), revision_id INTEGER NOT NULL,
+  published_at INTEGER NOT NULL, PRIMARY KEY(variant,generation),
+  FOREIGN KEY(variant,revision_id) REFERENCES screen_revisions(variant,id)
+);
+CREATE TABLE screen_current (
+  variant TEXT PRIMARY KEY CHECK(variant IN ('v1','v2/core-v1')),
+  generation INTEGER NOT NULL,
+  FOREIGN KEY(variant,generation) REFERENCES screen_publications(variant,generation)
+);
+CREATE INDEX screen_publication_revision ON screen_publications(variant,revision_id);
+`;
+const V2_CHECKSUM=createHash('sha256').update(V2_SQL).digest('hex');
 function signature(db){
   return db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name")
     .all().map(row=>[row.type,row.name,row.tbl_name,row.sql?.replace(/\s+/g,' ').trim().toLowerCase()]);
 }
-function expected(withLedger){
+function expected(version){
   const db=new Database(':memory:');
-  try{db.exec(LEGACY_SQL);if(withLedger)db.exec(V1_SQL);return JSON.stringify(signature(db));}
+  try{db.exec(LEGACY_SQL);if(version>=1)db.exec(V1_SQL);if(version>=2)db.exec(V2_SQL);return JSON.stringify(signature(db));}
   finally{db.close();}
 }
-const LEGACY_SIGNATURE=expected(false),V1_SIGNATURE=expected(true);
-function verifySchema(db,withLedger){
-  if(JSON.stringify(signature(db))!==(withLedger?V1_SIGNATURE:LEGACY_SIGNATURE))
+const LEGACY_SIGNATURE=expected(0),V1_SIGNATURE=expected(1),V2_SIGNATURE=expected(2);
+function verifySchema(db,version){
+  if(JSON.stringify(signature(db))!==[LEGACY_SIGNATURE,V1_SIGNATURE,V2_SIGNATURE][version])
     throw new Error('Unknown or drifted SQLite schema');
   if(db.pragma('foreign_key_check').length)throw new Error('Foreign key violations');
   const check=db.pragma('integrity_check');
   if(check.length!==1||check[0].integrity_check!=='ok')throw new Error('SQLite integrity check failed');
 }
-function migrate(db,{afterLedger}={}){
+function migrate(db,{afterLedger,afterScreens}={}){
   const version=db.pragma('user_version',{simple:true});
-  if(version>1||version<0)throw new Error('Unsupported SQLite schema version '+version);
-  if(version===1){
-    verifySchema(db,true);
-    const rows=db.prepare('SELECT version,checksum FROM schema_migrations').all();
-    if(rows.length!==1||rows[0].version!==1||rows[0].checksum!==CHECKSUM)throw new Error('SQLite migration ledger mismatch');
-    return;
+  if(version>2||version<0)throw new Error('Unsupported SQLite schema version '+version);
+  if(version===0){
+    const objects=db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name NOT GLOB 'sqlite_*'").get().n;
+    if(objects)verifySchema(db,0);
+    db.transaction(()=>{
+      if(!objects)db.exec(LEGACY_SQL);
+      db.exec(V1_SQL);
+      db.prepare('INSERT INTO schema_migrations(version,checksum,applied_at) VALUES(1,?,?)').run(CHECKSUM,Date.now());
+      if(afterLedger)afterLedger();
+      db.pragma('user_version = 1');verifySchema(db,1);
+    })();
+  }else{
+    verifySchema(db,version);
+    const rows=db.prepare('SELECT version,checksum FROM schema_migrations ORDER BY version').all();
+    if(rows.length!==version||rows[0]?.version!==1||rows[0]?.checksum!==CHECKSUM||
+        (version===2&&(rows[1]?.version!==2||rows[1]?.checksum!==V2_CHECKSUM)))
+      throw new Error('SQLite migration ledger mismatch');
   }
-  const objects=db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name NOT GLOB 'sqlite_*'").get().n;
-  if(objects)verifySchema(db,false);
-  db.transaction(()=>{
-    if(!objects)db.exec(LEGACY_SQL);
-    db.exec(V1_SQL);
-    db.prepare('INSERT INTO schema_migrations(version,checksum,applied_at) VALUES(1,?,?)').run(CHECKSUM,Date.now());
-    if(afterLedger)afterLedger(); // test fault injection; transaction must roll back entirely.
-    db.pragma('user_version = 1');
-    verifySchema(db,true);
+  if(db.pragma('user_version',{simple:true})===1)db.transaction(()=>{
+    db.exec(V2_SQL);
+    db.prepare('INSERT INTO schema_migrations(version,checksum,applied_at) VALUES(2,?,?)').run(V2_CHECKSUM,Date.now());
+    if(afterScreens)afterScreens();
+    db.pragma('user_version = 2');verifySchema(db,2);
   })();
 }
-module.exports={migrate,LEGACY_SQL,CHECKSUM,signature};
+module.exports={migrate,LEGACY_SQL,CHECKSUM,V2_SQL,V2_CHECKSUM,signature};

@@ -1,6 +1,7 @@
 package com.example.shop.presentation;
 
 import com.example.shop.update.ScreenManifest;
+import com.example.shop.data.ScreenRepository;
 import org.junit.Test;
 import com.example.shop.network.NetworkFailure;
 import java.util.ArrayList;
@@ -45,5 +46,15 @@ public class RemoteControllerTest {
         controller.start();callbacks[1].done(null,new NetworkFailure(NetworkFailure.Kind.OFFLINE,"Connection unavailable"));callbacks[0].done(saved,null);
         ScreenState<ScreenManifest> last=states.get(states.size()-1);
         assertEquals(ScreenState.Kind.OFFLINE,last.kind);assertSame(saved,last.data);
+    }
+    @Test public void unsupportedUpdateKeepsGoodContentAndSafeReason() throws Exception {
+        ScreenManifest saved=ScreenManifest.parse("{\"schemaVersion\":1,\"revision\":\"saved\",\"pages\":[]}");
+        List<ScreenState<ScreenManifest>> states=new ArrayList<>();
+        RemoteController controller=new RemoteController(new RemoteController.Port(){
+            public Cancellable cached(ScreenLoader.Callback<ScreenManifest> done){done.done(saved,null);return ()->{};}
+            public Cancellable refresh(ScreenLoader.Callback<ScreenManifest> done){done.done(null,new ScreenRepository.UnsupportedUpdate());return ()->{};}
+        },states::add);
+        controller.start();ScreenState<ScreenManifest> last=states.get(states.size()-1);
+        assertEquals(ScreenState.Kind.ERROR,last.kind);assertSame(saved,last.data);assertEquals("unsupported",last.message);
     }
 }

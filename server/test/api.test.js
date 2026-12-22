@@ -5,6 +5,7 @@ const os=require('node:os');
 const path=require('node:path');
 const {openDb,seed}=require('../src/db');
 const {createApp}=require('../src/app');
+const {createScreenStore}=require('../src/screen-store');
 let db,server,base,screenFile,tmp;
 before(async()=>{
   db=openDb(':memory:');seed(db);
@@ -87,13 +88,15 @@ test('register, duplicate, credential validation, login and revocation',async()=
   db.prepare('UPDATE sessions SET expires_at=0').run();
   assert.equal((await request('/auth/me',{headers:{authorization:'Bearer '+created.body.token}})).status,401);
 });
-test('remote screen config changes without restarting API and honors ETag',async()=>{
+test('remote screen publication changes without restarting API and honors ETag',async()=>{
   const first=await request('/screens');const etag=first.headers.get('etag');
   assert.equal(first.body.schemaVersion,1);assert.ok(etag);
   assert.equal((await request('/screens',{headers:{'If-None-Match':etag}})).status,304);
   const updated=structuredClone(first.body);updated.revision='2.0';
   updated.pages.push({id:'new-page',title:'New page',blocks:[{type:'text',text:'Server delivered'}]});
   fs.writeFileSync(screenFile,JSON.stringify(updated));
+  assert.equal((await request('/screens',{headers:{'If-None-Match':etag}})).status,304);
+  createScreenStore(db).publish('v1',Buffer.from(JSON.stringify(updated)));
   const result=await request('/screens',{headers:{'If-None-Match':etag}});
   assert.equal(result.status,200);assert.notEqual(result.headers.get('etag'),etag);assert.equal(result.body.pages.at(-1).id,'new-page');
 });

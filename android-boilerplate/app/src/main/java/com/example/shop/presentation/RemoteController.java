@@ -1,5 +1,6 @@
 package com.example.shop.presentation;
 
+import com.example.shop.data.ScreenRepository;
 import com.example.shop.update.ScreenManifest;
 
 /** Last-valid screen presentation and refresh coordination. */
@@ -37,7 +38,8 @@ public final class RemoteController {
         requests.attach("refresh",ticket,port.refresh((fresh,error)->{
             if(!requests.complete("refresh",ticket))return;
             if(error!=null){
-                lastError=null;
+                lastError=error instanceof ScreenRepository.UnsupportedUpdate?"unsupported":
+                    error instanceof ScreenRepository.ValidationFailure?"validation":null;
                 refreshState=FailureKind.offline(error)?ScreenState.Kind.OFFLINE:ScreenState.Kind.ERROR;
                 view.render(refreshState==ScreenState.Kind.OFFLINE?ScreenState.offline(current,lastError,FailureKind.type(error)):ScreenState.error(current,lastError,FailureKind.type(error)));return;
             }

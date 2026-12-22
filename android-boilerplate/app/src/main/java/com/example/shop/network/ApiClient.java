@@ -88,7 +88,12 @@ public final class ApiClient implements AutoCloseable {
         /** Null for endpoint-appropriate 204, conditional 304, and HEAD. */
         public final JSONObject body;
         public final String etag;
-        Response(int status,JSONObject body,String etag){this.status=status;this.body=body;this.etag=etag;}
+        /** Exact decoded UTF-8 response text, before JSONObject can reorder fields. */
+        public final String raw,digest,generation,revisionId;
+        Response(int status,JSONObject body,String etag,String raw,String digest,String generation,String revisionId){
+            this.status=status;this.body=body;this.etag=etag;this.raw=raw;
+            this.digest=digest;this.generation=generation;this.revisionId=revisionId;
+        }
     }
     public JSONObject get(String path) throws Exception{
         Response response=request("GET",path,null,null,null);
@@ -155,22 +160,25 @@ public final class ApiClient implements AutoCloseable {
             }
             int status=c.getResponseCode();context.check();
             String responseEtag=c.getHeaderField("ETag");
+            String digest=c.getHeaderField("X-Screen-SHA256");
+            String generation=c.getHeaderField("X-Screen-Generation");
+            String revisionId=c.getHeaderField("X-Screen-Revision-Id");
             if(status<200||status>599)throw new NetworkFailure(NetworkFailure.Kind.PROTOCOL,"Invalid HTTP response");
             if(status==304){
                 if(!"GET".equals(method)||etag==null||etag.isEmpty())
                     throw new NetworkFailure(NetworkFailure.Kind.PROTOCOL,"Unexpected conditional response");
                 ensureNoBody(context,c);
-                return new Response(status,null,responseEtag);
+                return new Response(status,null,responseEtag,null,digest,generation,revisionId);
             }
             if(status==204){
                 if(!("POST".equals(method)&&"/api/v1/auth/logout".equals(path))||c.getContentLengthLong()>0)
                     throw new NetworkFailure(NetworkFailure.Kind.PROTOCOL,"Unexpected empty response");
                 ensureNoBody(context,c);
-                return new Response(status,null,responseEtag);
+                return new Response(status,null,responseEtag,null,digest,generation,revisionId);
             }
             if(status>=300&&status<400)throw new NetworkFailure(NetworkFailure.Kind.PROTOCOL,"Unexpected redirect");
             if(status>=400)throw new ApiException(status,c.getHeaderField("Retry-After"));
-            if("HEAD".equals(method))return new Response(status,null,responseEtag);
+            if("HEAD".equals(method))return new Response(status,null,responseEtag,null,digest,generation,revisionId);
             String type=c.getContentType();
             if(type==null||!type.toLowerCase(Locale.US).matches("application/json(?:\\s*;\\s*charset=\\\"?utf-8\\\"?)?\\s*"))
                 throw new NetworkFailure(NetworkFailure.Kind.PROTOCOL,"Invalid response content type");
@@ -181,7 +189,7 @@ public final class ApiClient implements AutoCloseable {
             try{raw=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();}
             catch(CharacterCodingException error){throw new NetworkFailure(NetworkFailure.Kind.PROTOCOL,"Invalid response encoding",error);}
-            return new Response(status,StrictJson.object(raw),responseEtag);
+            return new Response(status,StrictJson.object(raw),responseEtag,raw,digest,generation,revisionId);
         }catch(NetworkFailure error){throw error;}
         catch(SSLException error){throw new NetworkFailure(NetworkFailure.Kind.TLS,"Secure connection failed",error);}
         catch(EOFException error){context.check();throw new NetworkFailure(NetworkFailure.Kind.PROTOCOL,"Truncated response",error);}
