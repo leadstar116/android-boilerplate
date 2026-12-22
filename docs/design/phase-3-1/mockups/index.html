@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Everyday Shop · Phase 3.1 design review</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="mockups.js"></script>
+</head>
+<body>
+  <header class="review-header">
+    <div class="review-mark">ES<span> / 3.1</span></div>
+    <div>
+      <p class="eyebrow">Native Android design proposal · December 2026</p>
+      <h1>Everyday Shop</h1>
+      <p class="review-intro">A calmer way to browse the catalog. These are editable concept mockups, not screenshots of the installed APK.</p>
+    </div>
+    <div class="review-key"><b>Review mode</b><span>Local files only</span><span>Java Views · API 24+</span><span>No checkout or new API fields</span></div>
+  </header>
+  <nav class="review-nav" aria-label="Mockup sections">
+    <a href="#catalog">Catalog</a><a href="#detail">Detail</a><a href="#login">Login</a><a href="#register">Register</a>
+    <a href="#account">Account</a><a href="#settings">Settings</a><a href="#explore">Explore</a><a href="#remote">Remote page</a><a href="#states">States</a><a href="#responsive">Responsive</a>
+  </nav>
+  <main>
+    <div class="section-intro"><p class="eyebrow">01 / Primary screens</p><h2>Complete portrait frames</h2><p>Each frame is 390 × 844 design dp. Choose a state above any frame to inspect its alternative. Text and prices come from the existing seed and manifest unless explicitly marked sample.</p></div>
+    <div class="boards">
+      <section class="board" id="catalog" data-screen="catalog" data-variant="results"><div class="mount"></div></section>
+      <section class="board" id="detail" data-screen="detail" data-variant="content"><div class="mount"></div></section>
+      <section class="board" id="login" data-screen="login" data-variant="ready"><div class="mount"></div></section>
+      <section class="board" id="register" data-screen="register" data-variant="ready"><div class="mount"></div></section>
+      <section class="board" id="account" data-screen="account" data-variant="verified"><div class="mount"></div></section>
+      <section class="board" id="settings" data-screen="settings" data-variant="default"><div class="mount"></div></section>
+      <section class="board" id="explore" data-screen="explore" data-variant="directory"><div class="mount"></div></section>
+      <section class="board" id="remote" data-screen="remote" data-variant="discover"><div class="mount"></div></section>
+    </div>
+    <div class="section-intro" id="states"><p class="eyebrow">02 / Recovery and progress</p><h2>States that need a clear next step</h2><p>These are full frames. The selectors also expose every documented state for each primary screen.</p></div>
+    <div class="boards">
+      <section class="board" data-screen="catalog" data-variant="skeleton" data-label="Catalog · first load"><div class="mount"></div></section>
+      <section class="board" data-screen="catalog" data-variant="filtered" data-label="Catalog · search + category"><div class="mount"></div></section>
+      <section class="board" data-screen="catalog" data-variant="empty" data-label="Catalog · no matches"><div class="mount"></div></section>
+      <section class="board" data-screen="catalog" data-variant="offline" data-label="Catalog · cached categories offline"><div class="mount"></div></section>
+      <section class="board" data-screen="catalog" data-variant="append-error" data-label="Catalog · append retry"><div class="mount"></div></section>
+      <section class="board" data-screen="detail" data-variant="unavailable" data-label="Detail · unavailable"><div class="mount"></div></section>
+      <section class="board" data-screen="account" data-variant="pending" data-label="Account · server sign-out pending"><div class="mount"></div></section>
+      <section class="board" data-screen="remote" data-variant="unsupported" data-label="Remote · unsupported update"><div class="mount"></div></section>
+    </div>
+    <div class="section-intro" id="responsive"><p class="eyebrow">03 / Layout risks</p><h2>Responsive proofs of concept</h2><p>These variants show the same content at narrow width, large font and landscape. Frames scroll internally; fixed heights never truncate content.</p></div>
+    <div class="boards">
+      <section class="board narrow" data-screen="catalog" data-variant="results" data-label="Catalog · 320dp"><div class="mount"></div></section>
+      <section class="board large-type" data-screen="login" data-variant="ready" data-label="Login · 200% font"><div class="mount"></div></section>
+      <section class="board landscape" data-screen="detail" data-variant="content" data-label="Detail · landscape"><div class="mount"></div></section>
+    </div>
+  </main>
+  <footer class="review-footer">
+    <p><strong>Image honesty:</strong> Current API image paths resolve to the four category illustrations copied here as <code>current-category-*.png</code>. Product photographs in these boards are original generated <em>concept assets for approval</em>; they are not in the current API or installed APK. A future reviewed asset change would be needed to display them in the app.</p>
+    <p>Mockup controls do not call the backend. Selectors and accent samples change this review page only. See the adjacent design system, screen specification and implementation plan before approving a direction.</p>
+  </footer>
+</body>
+</html>

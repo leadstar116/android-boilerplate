@@ -1,0 +1,36 @@
+# Current UI review — source evidence
+
+Baseline: `3fe2471a88320f4b286f7b5555943d982e0bf1c0` on `master`. This inventory comes from repository source, seed data, the Phase 1 [UI audit](../../audit/UI_UX_AUDIT.md), [architecture guide](../../architecture/ARCHITECTURE.md), [requirements matrix](../../audit/REQUIREMENTS_MATRIX.md), [Phase 2C-R completion](../../implementation/PHASE_2C_R_COMPLETION.md), and the attached independent `Android_Phase2CR_Audit_3fe2471.zip`. The independent host gate passed Gradle APK assembly, 143 tests, lint with zero errors/eight warnings, and instrumentation packaging; **no device screen, accessibility, or performance run is evidenced**. The linked [mockups](mockups/index.html) are design proposals, not screenshots.
+
+## Existing UI and data map
+
+| Proposed view/state | Current owner and data | Existing behavior to preserve | Design issue observed in source |
+| --- | --- | --- | --- |
+| Catalog, results/search/filter/paging | `ui/CatalogActivity`, `CatalogController`, product and category repositories, `ProductAdapter`, `StateView`; `/api/v1/products`, `/api/v1/categories` | Title/category search; 300 ms query debounce; category spinner; cursor pages of 20; stable IDs and granular adapter changes; cached SQLite category context; save query, category and list position | Search and filter feel utilitarian; controls and empty states lack clear hierarchy; product cards use category illustrations as product images |
+| Detail, loading/content/error | `ProductDetailActivity`, `ScreenLoader`, product repository, Glide; product ID route | Category, title, formatted price, description, image, back | Large 260dp image without image provenance or explicit image-failure treatment; no commerce actions exist |
+| Login/register | `AuthActivity`, `AuthController`, auth repository and auth state | Mode toggle, validation, in-flight state, safe error handling, saved register mode | Hint-led form, little visual hierarchy or visible password affordance |
+| Account/session | Same `AuthActivity` and auth controller; local session store and server verification/revocation | Distinct valid, checking, expired, offline, storage error, revocation pending/failed/completed states; seven-day expiry warning | Many distinct outcomes are rendered in a compact, button-heavy layout; dangerous reset and remote sign-out state need clearer explanation |
+| Settings | `SettingsActivity`, `ThemePreferences`, `ThemeTokens` | Six immediate-apply swatches (forest, ocean, violet, amber, rose, slate), `#RRGGBB` custom apply after validation, reset | Large full-width swatch buttons consume space; selection and custom preview need clearer accessible state |
+| Explore directory | `RemoteActivity`, `RemoteController`, `RemotePageAdapter`, remote repository and cache | Directory for logical pages; loading, cache, empty and failure; RecyclerView | Directory rows are functional but visually generic; must remain recyclable for 100 pages |
+| Remote logical page | `RemoteActivity`, `RemoteBlockRenderer`, `RemoteController`; `/api/v1/screens` manifest and cached last-known-good content | Four block types: heading, text, image, button. Registered actions: screen, catalog, product, settings, account. Discover/About pages; invalid/unsupported/cached states | Renderer has sparse visual hierarchy; generic page cards and actions need a coherent native style without changing schema |
+| Shared shell, theme, state | `AppActivity`, `AppNavigator`, `StateView`, `ThemeTokens`, `RequestTracker` | Lifecycle-scoped work, request cancellation/stale response protection, application dependencies and theme | No consistent app bar/navigation rhythm across destinations; many programmatic views have limited heading/focus semantics |
+
+## Actual content and imagery
+
+The app name is **Everyday Shop**. Existing sample products include Wireless Headphones ($12.99, Electronics), Cotton Throw ($20.30, Home & Living), Canvas Tote ($27.61, Accessories), Trail Bottle ($34.92, Outdoor), and Ceramic Mug ($49.54, Home & Living). The Cotton Throw description in the mockup is the current sample description. Current product image paths resolve to four 640 × 420 category illustrations in `server/public/images/category-1.png` through `category-4.png`, rather than product photography. Those four files are copied into `mockups/assets/current-category-*.png`. The proposed product photographs are **original concept assets** and do not exist in the current API or APK. Their use in the app would need a separate asset decision and reviewed implementation.
+
+The current remote manifest contains Discover and About logical pages. The Discover page has a heading, supporting text, an image path `/images/category-2.png`, and buttons to Shop home & living and About this shop. The mockup's richer typography is a renderer proposal only; the same four block types and five registered action types remain the contract.
+
+## Navigation, lifecycle and data boundaries
+
+`AppNavigator` opens Activities; Android Back returns through the Activity stack. `CatalogActivity` saves search, selected category and RecyclerView position on recreation. Activities close controllers/loaders in `onDestroy`, while the existing request/state infrastructure rejects stale results. Proposed top-level navigation needs a future stack policy so tapping Catalog/Explore/Account/Settings repeatedly does not accumulate copies; it must restore the prior catalog query and scroll, preserve remote-page back navigation, and avoid reissuing duplicate requests. This is a design acceptance item, not implemented here.
+
+Category data has a verified SQLite cache. Product data has no equivalent offline cache, so a cold offline catalog may show cached category choices **without** product results. Remote pages and the directory can show last-known-good cached content. Account verification while offline cannot be described as signed in. Local sign-out with pending server revocation cannot be described as complete on the server. These distinctions drive the explicit mockup states.
+
+## Source-observed gaps to address during Phase 3.2
+
+- Replace implicit icon-only meanings with accessible names, selected-state text, and 48dp touch areas. Existing `setContentDescription` calls cover some images/list rows, but a full TalkBack order and announcement audit is still needed.
+- Keep explicit labels above email, password and custom color fields; associate inline validation with its field and announce changes once. At 200% font scale, let labels, errors and buttons wrap and let the content scroll above the keyboard.
+- Maintain a single-column product list at 320–390dp: it preserves readable title, category and price, and its row geometry matches current RecyclerView paging. A wide-phone layout may increase gutters and image size without switching to a second interaction model.
+- Keep loading placeholders the same geometry as final tiles and remote blocks; offer one contextual retry for first-page and append failures. Preserve retained content on refresh failure.
+- Verify system bar insets, keyboard, rotation, contrast, color selection, image error, 10k-product scrolling and 100-page Explore on devices after implementation. No source review or browser mockup proves those outcomes.
