@@ -3,6 +3,8 @@ package com.example.shop.ui;
 import android.content.res.ColorStateList;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.Gravity;
 import android.widget.ImageButton;
@@ -24,12 +26,21 @@ final class ShopControls {
     static void button(AppActivity host,Button button,boolean primary){
         int fill=primary?host.accent:ThemeTokens.SURFACE;
         int stroke=primary?ThemeTokens.essentialOutline(fill,ThemeTokens.CANVAS):ThemeTokens.CONTROL_OUTLINE;
-        button.setTextColor(primary?ThemeTokens.contrast(fill):ThemeTokens.INK);
+        actionColors(host,button,fill,primary?ThemeTokens.contrast(fill):ThemeTokens.INK,stroke,12);
         button.setMinHeight(host.dp(ThemeTokens.FIELD_MIN_DP));
         button.setAllCaps(false);
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33000000),
-            surface(host,fill,stroke,12),null));
         button.setFocusable(true);
+    }
+    private static void actionColors(AppActivity host,Button button,int fill,int ink,int stroke,int radius){
+        ColorStateList labels=new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{}},
+            new int[]{ThemeTokens.DISABLED_TEXT,ink});
+        button.setTextColor(labels);
+        StateListDrawable states=new StateListDrawable();
+        states.addState(new int[]{-android.R.attr.state_enabled},
+            surface(host,ThemeTokens.DISABLED_SURFACE,ThemeTokens.CONTROL_OUTLINE,radius));
+        states.addState(new int[]{android.R.attr.state_focused},surface(host,fill,ThemeTokens.FOCUS,radius));
+        states.addState(new int[]{},surface(host,fill,stroke,radius));
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33000000),states,null));
     }
     static void field(AppActivity host,EditText field){
         field.setMinHeight(host.dp(ThemeTokens.FIELD_MIN_DP));
@@ -49,12 +60,27 @@ final class ShopControls {
     }
     static Button chip(AppActivity host,String label,boolean selected,Runnable action){
         Button button=host.button(label,false,action);
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22000000),
-            surface(host,selected?host.accent:ThemeTokens.SURFACE,
-                selected?ThemeTokens.essentialOutline(host.accent,ThemeTokens.CANVAS):ThemeTokens.CONTROL_OUTLINE,20),null));
-        button.setTextColor(selected?ThemeTokens.contrast(host.accent):ThemeTokens.INK);
+        int fill=selected?host.accent:ThemeTokens.SURFACE;
+        actionColors(host,button,fill,selected?ThemeTokens.contrast(fill):ThemeTokens.INK,
+            selected?ThemeTokens.essentialOutline(fill,ThemeTokens.CANVAS):ThemeTokens.CONTROL_OUTLINE,20);
         ShopControls.selected(button,selected);return button;
     }
+    static Button swatch(AppActivity host,String label,int color,boolean selected,Runnable action){
+        int fill=ThemeTokens.opaque(color),ink=ThemeTokens.contrast(fill);
+        Button button=host.button(label+(selected?host.getString(R.string.selected_suffix):""),true,action);
+        actionColors(host,button,fill,ink,ThemeTokens.essentialOutline(fill,ThemeTokens.CANVAS),12);
+        ShopControls.selected(button,selected);
+        button.setContentDescription(host.getString(selected?R.string.selected_tab:R.string.color_option,label));
+        if(selected){
+            Drawable check=host.getDrawable(R.drawable.ic_check).mutate();check.setTint(ink);
+            check.setBounds(0,0,host.dp(18),host.dp(18));
+            button.setCompoundDrawablesRelative(check,null,null,null);
+            button.setCompoundDrawablePadding(host.dp(8));
+        }
+        return button;
+    }
+    /** Programmatic shell control: an AppActivity host is required for theme tokens and actions. */
+    @android.annotation.SuppressLint("ViewConstructor")
     static final class SearchControl extends LinearLayout {
         final EditText input;
         SearchControl(AppActivity host,String initial){

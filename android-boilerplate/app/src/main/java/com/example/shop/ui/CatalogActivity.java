@@ -31,6 +31,9 @@ public final class CatalogActivity extends AppActivity {
     private Spinner categories;
     private TextView categoryStatus;
     private StateView stateView;
+    private EditText searchField;
+    private boolean programmaticFilter;
+    private int pageCallCount;
     private long selectedCategory;
     private String query="";
     private Parcelable pendingScroll;
@@ -43,11 +46,11 @@ public final class CatalogActivity extends AppActivity {
         boolean navigation=getIntent().getBooleanExtra(EXTRA_NAVIGATION,false);
         if(navigation){
             routeAnchor=services.navigation().shop();
-            boolean categoryAction=getIntent().hasExtra(EXTRA_CATEGORY);
+            boolean categoryAction=navigationCommand(getIntent())==NavigationState.Command.APPLY_CATEGORY;
             selectedCategory=categoryAction?getIntent().getLongExtra(EXTRA_CATEGORY,0):routeAnchor.categoryId;
             query=categoryAction?"":routeAnchor.query;
             if(!categoryAction)pendingScrollIndex=routeAnchor.firstVisible;
-            getIntent().removeExtra(EXTRA_NAVIGATION);
+            getIntent().removeExtra(EXTRA_NAVIGATION);getIntent().removeExtra(EXTRA_NAVIGATION_COMMAND);
         }else{
             selectedCategory=state==null?getIntent().getLongExtra(EXTRA_CATEGORY,0):state.getLong("category");
             query=state==null?"":state.getString("query","");
@@ -55,6 +58,7 @@ public final class CatalogActivity extends AppActivity {
         }
         controller=new CatalogController(new CatalogController.Port(){
             @Override public Cancellable page(String q,long category,String cursor,ScreenLoader.Callback<com.example.shop.model.ProductPage> done){
+                pageCallCount++;
                 return tasks.call(()->services.catalog().products(q,category,cursor),done);
             }
             @Override public Cancellable cachedCategories(ScreenLoader.Callback<List<Category>> done){
@@ -69,7 +73,7 @@ public final class CatalogActivity extends AppActivity {
         });
         titleBar(getString(R.string.app_name));
         ShopControls.SearchControl searchControl=new ShopControls.SearchControl(this,query);
-        EditText search=searchControl.input;search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        EditText search=searchControl.input;searchField=search;search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         search.setFilters(new InputFilter[]{new InputFilter.LengthFilter(100)});
         fill(root,searchControl);space(root,8);
         categories=new Spinner(this);categories.setContentDescription(getString(R.string.filter_category));
@@ -85,6 +89,7 @@ public final class CatalogActivity extends AppActivity {
         search.addTextChangedListener(new TextWatcher(){
             @Override public void beforeTextChanged(CharSequence s,int st,int c,int a){}
             @Override public void onTextChanged(CharSequence s,int st,int before,int count){
+                if(programmaticFilter)return;
                 query=s.toString().trim();pendingScroll=null;pendingScrollIndex=-1;
                 controller.invalidatePending();debounce.removeCallbacks(searchNow);debounce.postDelayed(searchNow,300);
             }
@@ -109,6 +114,31 @@ public final class CatalogActivity extends AppActivity {
             }
         });
         controller.loadCategories();controller.setFilter(query,selectedCategory);
+    }
+    void onNavigationIntent(android.content.Intent intent,NavigationState.Command command){
+        NavigationState.ShopAnchor anchor=services.navigation().shop();
+        if(command==NavigationState.Command.APPLY_CATEGORY){
+            long category=intent.getLongExtra(EXTRA_CATEGORY,0);
+            if(category<0)category=0;
+            anchor=new NavigationState.ShopAnchor("",category,0,0);
+        }
+        CatalogRoutePlan plan=CatalogRoutePlan.decide(command,anchor,query,selectedCategory,adapter.size());
+        if(plan.filterRequest){
+            programmaticFilter=true;
+            query=anchor.query;selectedCategory=anchor.categoryId;
+            debounce.removeCallbacks(searchNow);
+            searchField.setText(query);programmaticFilter=false;
+            for(int i=0;i<choices.size();i++)if(choices.get(i).id==selectedCategory){categories.setSelection(i);break;}
+            pendingScroll=null;pendingScrollIndex=anchor.firstVisible;routeAnchor=anchor;
+            controller.setFilter(query,selectedCategory);
+            if(list!=null)list.scrollToPosition(0);
+        }else{
+            routeAnchor=anchor;pendingScrollIndex=anchor.firstVisible;
+            if(plan.scrollLoaded){
+                manager.scrollToPositionWithOffset(anchor.firstVisible,anchor.offsetPx);
+                pendingScrollIndex=-1;routeAnchor=null;
+            }else controller.next();
+        }
     }
     private void renderProducts(ScreenState<List<Product>> screen,boolean append,boolean hasMore){
         if(screen.kind==ScreenState.Kind.LOADING&&screen.data.isEmpty()){
@@ -170,4 +200,5 @@ public final class CatalogActivity extends AppActivity {
         services.navigation().shop(new NavigationState.ShopAnchor(query,selectedCategory,position,offset));
     }
     @Override protected void onDestroy(){debounce.removeCallbacksAndMessages(null);controller.close();super.onDestroy();}
+    int pageCallCount(){return pageCallCount;}
 }

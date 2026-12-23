@@ -6,7 +6,8 @@ import com.bumptech.glide.RequestManager;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.example.shop.data.ThemeTokens;
 
-/** View-owned Glide request; recycling clears the previous request. */
+/** View-owned Glide request cleared on recycle; Activity manager requires programmatic construction. */
+@android.annotation.SuppressLint("ViewConstructor")
 final class ProductImageView extends ImageView {
     private final RequestManager requests;
     ProductImageView(AppActivity host){

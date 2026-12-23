@@ -3,6 +3,7 @@
     <string name="back">Back</string>
     <string name="shop_tab">Shop</string>
     <string name="selected_tab">%1$s, selected</string>
+    <string name="color_option">%1$s color</string>
     <string name="tab_destination">%1$s tab</string>
     <string name="retry">Retry</string>
     <string name="offline_retry">Offline. Tap to retry.</string>

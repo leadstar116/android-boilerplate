@@ -8,7 +8,8 @@ import android.widget.TextView;
 import com.example.shop.R;
 import com.example.shop.data.ThemeTokens;
 
-/** Four stable destinations. Narrow or 200% font layouts use two rows. */
+/** Programmatic four-destination bar with host navigation; narrow/200% font uses two rows. */
+@android.annotation.SuppressLint("ViewConstructor")
 final class ShopBottomNav extends LinearLayout {
     private static final NavigationState.Tab[] TABS=NavigationState.Tab.values();
     private static final int[] LABELS={R.string.shop_tab,R.string.explore,R.string.account,R.string.settings};

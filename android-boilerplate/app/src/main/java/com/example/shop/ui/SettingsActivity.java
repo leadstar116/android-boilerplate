@@ -15,7 +15,7 @@ public final class SettingsActivity extends AppActivity {
         int[] names={R.string.forest,R.string.ocean,R.string.violet,R.string.amber,R.string.rose,R.string.slate};
         for(int i=0;i<colors.length;i++){
             final int c=colors[i];
-            Button swatch=button(getString(names[i])+(accent==c?getString(R.string.selected_suffix):""),true,()->save(c));
+            Button swatch=ShopControls.swatch(this,getString(names[i]),c,accent==c,()->save(c));
             fill(content,swatch);space(content,8);
         }
         space(content,12);fill(content,text(getString(R.string.custom_hex_color),15,INK,true));

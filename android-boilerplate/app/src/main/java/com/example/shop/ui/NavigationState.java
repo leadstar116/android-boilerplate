@@ -5,11 +5,13 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Bounded logical route history; contains keys and anchors, never credentials or loaded records. */
+/** Small, bounded route history. Entries own keys and anchors, never loaded content or credentials. */
 public final class NavigationState {
     public static final int MAX_HISTORY=8;
+    private static final long MAX_ID=9007199254740991L;
     public enum Tab {SHOP,EXPLORE,ACCOUNT,SETTINGS}
     public enum Kind {TAB,PRODUCT,REMOTE}
+    public enum Command {RESTORE,APPLY_CATEGORY}
     public static final class Route implements Serializable {
         private static final long serialVersionUID=1L;
         public final Kind kind;
@@ -41,99 +43,187 @@ public final class NavigationState {
         public final int firstVisible;
         public final int offsetPx;
         public ShopAnchor(String query,long categoryId,int firstVisible,int offsetPx){
-            if(query==null||query.length()>100||categoryId<0||firstVisible<0)throw new IllegalArgumentException("Invalid shop anchor");
+            if(!validShop(query,categoryId,firstVisible,offsetPx))throw new IllegalArgumentException("Invalid shop anchor");
             this.query=query;this.categoryId=categoryId;this.firstVisible=firstVisible;this.offsetPx=offsetPx;
+        }
+    }
+    public static final class DirectoryAnchor implements Serializable {
+        private static final long serialVersionUID=1L;
+        public final int firstVisible,offsetPx;
+        public DirectoryAnchor(int firstVisible,int offsetPx){
+            if(firstVisible<0||offsetPx < -1000000||offsetPx>1000000)throw new IllegalArgumentException("Invalid directory anchor");
+            this.firstVisible=firstVisible;this.offsetPx=offsetPx;
+        }
+    }
+    public static final class RemoteScroll implements Serializable {
+        private static final long serialVersionUID=1L;
+        public final String pageId;
+        public final int scrollY;
+        public RemoteScroll(String pageId,int scrollY){
+            if(!validPage(pageId)||scrollY<0)throw new IllegalArgumentException("Invalid remote scroll");
+            this.pageId=pageId;this.scrollY=scrollY;
+        }
+    }
+    public static final class Entry implements Serializable {
+        private static final long serialVersionUID=1L;
+        public final Route route;
+        public final ShopAnchor shop;
+        public final DirectoryAnchor directory;
+        public final RemoteScroll remote;
+        private Entry(Route route,ShopAnchor shop,DirectoryAnchor directory,RemoteScroll remote){
+            this.route=route;this.shop=shop;this.directory=directory;this.remote=remote;
         }
     }
     public static final class Snapshot implements Serializable {
         private static final long serialVersionUID=1L;
         public final Route current;
-        public final ArrayList<Route> history;
+        public final ArrayList<Entry> history;
         public final ShopAnchor shop;
-        public final ShopAnchor priorShop;
+        public final DirectoryAnchor directory;
+        public final RemoteScroll remote;
         public final int directoryPosition;
         public final boolean registerMode;
         public final long revision;
-        private Snapshot(Route current,ArrayList<Route> history,ShopAnchor shop,ShopAnchor priorShop,int directoryPosition,boolean registerMode,long revision){
-            this.current=current;this.history=history;this.shop=shop;this.priorShop=priorShop;this.directoryPosition=directoryPosition;this.registerMode=registerMode;this.revision=revision;
+        public final long routeGeneration;
+        private Snapshot(Route current,ArrayList<Entry> history,ShopAnchor shop,DirectoryAnchor directory,
+                         RemoteScroll remote,boolean registerMode,long revision,long routeGeneration){
+            this.current=current;this.history=history;this.shop=shop;this.directory=directory;this.remote=remote;
+            this.directoryPosition=directory.firstVisible;this.registerMode=registerMode;this.revision=revision;
+            this.routeGeneration=routeGeneration;
         }
     }
-    private final ArrayDeque<Route> history=new ArrayDeque<>();
+    public static final class Transition {
+        public final Route route;
+        public final Command command;
+        public final ShopAnchor shop;
+        private Transition(Route route,Command command,ShopAnchor shop){this.route=route;this.command=command;this.shop=shop;}
+    }
+    private final ArrayDeque<Entry> history=new ArrayDeque<>();
     private Route current=Route.tab(Tab.SHOP);
     private ShopAnchor shop=new ShopAnchor("",0,0,0);
-    private ShopAnchor priorShop;
-    private int directoryPosition;
-    private boolean registerMode;
-    private boolean used;
-    private boolean restoredOnly;
+    private DirectoryAnchor directory=new DirectoryAnchor(0,0);
+    private RemoteScroll remote;
+    private boolean registerMode,used,restoredOnly;
     private long revision;
+    private long routeGeneration;
     public synchronized Route current(){return current;}
     public synchronized int historySize(){return history.size();}
+    public synchronized long routeGeneration(){return routeGeneration;}
     public synchronized ShopAnchor shop(){return shop;}
-    public synchronized int directoryPosition(){return directoryPosition;}
+    public synchronized DirectoryAnchor directory(){return directory;}
+    public synchronized int directoryPosition(){return directory.firstVisible;}
     public synchronized boolean registerMode(){return registerMode;}
-    public synchronized void shop(ShopAnchor value){if(value==null)throw new IllegalArgumentException("Missing shop anchor");shop=value;}
-    public synchronized void directoryPosition(int value){if(value<0)throw new IllegalArgumentException("Invalid position");directoryPosition=value;}
-    public synchronized void registerMode(boolean value){registerMode=value;}
-    /** Returns false for an already selected top-level destination. */
+    public synchronized int remoteScroll(String pageId){return remote!=null&&remote.pageId.equals(pageId)?remote.scrollY:0;}
+    public synchronized void shop(ShopAnchor value){
+        if(value==null)throw new IllegalArgumentException("Missing shop anchor");
+        if(!same(shop,value)){shop=value;changed();}
+    }
+    public synchronized void directory(DirectoryAnchor value){
+        if(value==null)throw new IllegalArgumentException("Missing directory anchor");
+        if(directory.firstVisible!=value.firstVisible||directory.offsetPx!=value.offsetPx){directory=value;changed();}
+    }
+    public synchronized void directoryPosition(int value){directory(new DirectoryAnchor(value,0));}
+    public synchronized void remoteScroll(String pageId,int scrollY){
+        RemoteScroll value=new RemoteScroll(pageId,scrollY);
+        if(remote==null||!remote.pageId.equals(pageId)||remote.scrollY!=scrollY){remote=value;changed();}
+    }
+    public synchronized void registerMode(boolean value){if(registerMode!=value){registerMode=value;changed();}}
+    /** A selected tab tap is a no-op, including on a category-action Shop route. */
     public synchronized boolean select(Tab tab){
         if(tab==null)throw new IllegalArgumentException("Missing tab");
         Route next=Route.tab(tab);
         if(current.kind==Kind.TAB&&current.tab==tab)return false;
-        if(!history.isEmpty()&&history.peekLast().equals(next)){
-            changed();history.removeLast();current=next;return true;
+        if(!history.isEmpty()&&history.peekLast().route.equals(next)){
+            routeChanged();restore(history.removeLast());return true;
         }
-        changed();push(current);current=next;return true;
+        routeChanged();push();current=next;return true;
     }
     public synchronized boolean product(long id){
-        if(id<=0)return false;
-        if(current.kind==Kind.PRODUCT&&current.productId==id)return false;
-        changed();push(current);current=Route.product(id);return true;
+        if(id<=0||id>MAX_ID||current.kind==Kind.PRODUCT&&current.productId==id)return false;
+        routeChanged();push();current=Route.product(id);return true;
     }
     public synchronized boolean remote(String id){
-        if(id==null||!id.matches("[a-z][a-z0-9_-]{0,63}"))return false;
-        if(current.kind==Kind.REMOTE&&current.pageId.equals(id))return false;
-        changed();push(current);current=Route.remote(id);return true;
+        if(!validPage(id)||current.kind==Kind.REMOTE&&current.pageId.equals(id))return false;
+        routeChanged();push();current=Route.remote(id);remote=new RemoteScroll(id,0);return true;
     }
-    /** A catalog action changes the shown category but preserves the prior Shop anchor for Back. */
     public synchronized boolean catalog(long categoryId){
-        if(categoryId<0)return false;
+        if(categoryId<0||categoryId>MAX_ID)return false;
         Route next=Route.catalog(categoryId);
-        if(current.equals(next))return false;
-        changed();
-        priorShop=shop;
-        push(current);current=next;return true;
+        if(current.equals(next)&&shop.categoryId==categoryId&&shop.query.isEmpty())return false;
+        routeChanged();push();current=next;shop=new ShopAnchor("",categoryId,0,0);return true;
     }
-    private void push(Route route){
-        if(!history.isEmpty()&&history.peekLast().equals(route))return;
+    public synchronized Transition categoryTransition(long categoryId){
+        return catalog(categoryId)?new Transition(current,Command.APPLY_CATEGORY,shop):null;
+    }
+    public synchronized Transition restoreTransition(){return new Transition(current,Command.RESTORE,shop);}
+    public synchronized Transition backTransition(){Route route=back();return route==null?null:new Transition(route,Command.RESTORE,shop);}
+    private void push(){
+        Entry entry=new Entry(current,shop,directory,remote);
+        if(!history.isEmpty()&&same(history.peekLast(),entry))return;
         if(history.size()==MAX_HISTORY)history.removeFirst();
-        history.addLast(route);
+        history.addLast(entry);
     }
-    /** Null means exit the Shop root task. Eviction always falls back to Shop. */
+    private void restore(Entry entry){
+        current=entry.route;shop=entry.shop;directory=entry.directory;remote=entry.remote;
+    }
+    /** Evicted parents are not fabricated: empty history returns to the latest Shop anchor, then exits. */
     public synchronized Route back(){
-        changed();
-        if(!history.isEmpty()){
-            if(current.categoryAction&&priorShop!=null){shop=priorShop;priorShop=null;}
-            current=history.removeLast();return current;
-        }
-        if(!current.equals(Route.tab(Tab.SHOP))){current=Route.tab(Tab.SHOP);return current;}
+        if(!history.isEmpty()){routeChanged();restore(history.removeLast());return current;}
+        if(!current.equals(Route.tab(Tab.SHOP))){routeChanged();current=Route.tab(Tab.SHOP);return current;}
         return null;
     }
-    public synchronized Snapshot snapshot(){return new Snapshot(current,new ArrayList<>(history),shop,priorShop,directoryPosition,registerMode,revision);}
-    /** Process restoration only: rotation keeps the live application-owned state. */
+    public synchronized Snapshot snapshot(){return new Snapshot(current,new ArrayList<>(history),shop,directory,remote,registerMode,revision,routeGeneration);}
+    /** A newer foreground snapshot may supersede an older restored task entry until live interaction. */
     public synchronized void restoreIfFresh(Snapshot saved){
-        if((used&&!restoredOnly)||saved==null||saved.revision<revision||!valid(saved.current)||saved.history==null||saved.history.size()>MAX_HISTORY||saved.shop==null)return;
-        for(Route route:saved.history)if(!valid(route))return;
+        if(saved==null||(used&&!restoredOnly)||saved.revision<revision||
+            restoredOnly&&saved.revision==revision||!valid(saved.current)||!valid(saved.shop)||
+            !valid(saved.directory)||!valid(saved.remote)||saved.history==null||
+            saved.history.size()>MAX_HISTORY||saved.revision<0||saved.routeGeneration<0||saved.routeGeneration>saved.revision)return;
+        for(Entry entry:saved.history)if(!valid(entry))return;
         current=saved.current;history.clear();history.addAll(saved.history);
-        shop=saved.shop;priorShop=saved.priorShop;directoryPosition=Math.max(0,saved.directoryPosition);registerMode=saved.registerMode;
-        revision=saved.revision;used=true;restoredOnly=true;
+        shop=saved.shop;directory=saved.directory;remote=saved.remote;registerMode=saved.registerMode;
+        revision=saved.revision;routeGeneration=saved.routeGeneration;used=true;restoredOnly=true;
     }
-    public synchronized List<Route> history(){return new ArrayList<>(history);}
+    public synchronized List<Route> history(){
+        ArrayList<Route> routes=new ArrayList<>(history.size());
+        for(Entry entry:history)routes.add(entry.route);
+        return routes;
+    }
+    /** Instrumentation isolation only; never clears repositories, sessions, or preferences. */
+    synchronized void resetForTests(){
+        history.clear();current=Route.tab(Tab.SHOP);shop=new ShopAnchor("",0,0,0);
+        directory=new DirectoryAnchor(0,0);remote=null;registerMode=false;routeChanged();
+    }
     private void changed(){used=true;restoredOnly=false;revision++;}
+    private void routeChanged(){changed();routeGeneration++;}
+    private static boolean same(Entry a,Entry b){
+        return a.route.equals(b.route)&&same(a.shop,b.shop)&&a.directory.firstVisible==b.directory.firstVisible&&
+            a.directory.offsetPx==b.directory.offsetPx&&
+            (a.remote==null?b.remote==null:b.remote!=null&&a.remote.pageId.equals(b.remote.pageId)&&a.remote.scrollY==b.remote.scrollY);
+    }
+    private static boolean same(ShopAnchor a,ShopAnchor b){
+        return a.query.equals(b.query)&&a.categoryId==b.categoryId&&a.firstVisible==b.firstVisible&&a.offsetPx==b.offsetPx;
+    }
+    private static boolean valid(Entry entry){return entry!=null&&valid(entry.route)&&valid(entry.shop)&&valid(entry.directory)&&valid(entry.remote);}
+    private static boolean valid(ShopAnchor a){return a!=null&&validShop(a.query,a.categoryId,a.firstVisible,a.offsetPx);}
+    private static boolean valid(DirectoryAnchor a){return a!=null&&a.firstVisible>=0&&a.offsetPx>=-1000000&&a.offsetPx<=1000000;}
+    private static boolean valid(RemoteScroll a){return a==null||validPage(a.pageId)&&a.scrollY>=0;}
     private static boolean valid(Route route){
         if(route==null||route.kind==null)return false;
-        if(route.kind==Kind.TAB)return route.tab!=null&&route.productId==0&&route.pageId==null&&route.categoryId>=0;
-        if(route.kind==Kind.PRODUCT)return route.tab==null&&route.productId>0&&route.pageId==null;
-        return route.kind==Kind.REMOTE&&route.tab==null&&route.pageId!=null&&route.pageId.matches("[a-z][a-z0-9_-]{0,63}");
+        if(route.kind==Kind.TAB)return route.tab!=null&&route.productId==0&&route.pageId==null&&
+            (route.categoryAction?route.tab==Tab.SHOP&&route.categoryId>=0&&route.categoryId<=MAX_ID:route.categoryId==0);
+        if(route.kind==Kind.PRODUCT)return route.tab==null&&route.productId>0&&route.productId<=MAX_ID&&route.pageId==null;
+        return route.kind==Kind.REMOTE&&route.tab==null&&validPage(route.pageId);
+    }
+    private static boolean validPage(String id){return id!=null&&id.matches("[a-z][a-z0-9_-]{0,63}");}
+    private static boolean validShop(String query,long category,int position,int offset){
+        if(query==null||query.length()>100||category<0||category>MAX_ID||position<0||offset < -1000000||offset>1000000)return false;
+        for(int i=0;i<query.length();i++){
+            char ch=query.charAt(i);
+            if(Character.isHighSurrogate(ch)){
+                if(++i>=query.length()||!Character.isLowSurrogate(query.charAt(i)))return false;
+            }else if(Character.isLowSurrogate(ch))return false;
+        }
+        return true;
     }
 }

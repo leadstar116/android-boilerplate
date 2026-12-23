@@ -20,6 +20,8 @@ import com.example.shop.R;
 
 public abstract class AppActivity extends Activity {
     static final String EXTRA_NAVIGATION="navigation_route";
+    static final String EXTRA_NAVIGATION_COMMAND="navigation_command";
+    static final String EXTRA_ROUTE_GENERATION="route_generation";
     protected static final int BG=ThemeTokens.BACKGROUND, INK=ThemeTokens.INK, MUTED=ThemeTokens.MUTED, SURFACE=ThemeTokens.SURFACE, LINE=ThemeTokens.LINE;
     protected AppServices services;
     protected AppNavigator navigator;
@@ -29,10 +31,12 @@ public abstract class AppActivity extends Activity {
     private ShopBottomNav bottomNav;
     private ShopAppBar appBar;
     private boolean keyboardVisible,topLevelNavVisible=true;
+    private long boundRouteGeneration;
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
         services=((ShopApplication)getApplication()).services();tasks=new TaskScope(services.io(),services.deadlines(),services.cleanup());navigator=new AppNavigator(this);accent=services.theme().accent();
         if(state!=null)try{services.navigation().restoreIfFresh((NavigationState.Snapshot)state.getSerializable("navigation_snapshot"));}catch(RuntimeException ignored){}
+        boundRouteGeneration=services.navigation().routeGeneration();
         getWindow().setStatusBarColor(Color.TRANSPARENT);getWindow().setNavigationBarColor(ThemeTokens.NAVIGATION_BAR);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|
             View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
@@ -43,22 +47,41 @@ public abstract class AppActivity extends Activity {
     @Override protected void onDestroy(){tasks.close();super.onDestroy();}
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);
-        Intent prior=getIntent();boolean changed=false;
-        if(this instanceof CatalogActivity)
-            changed=intent.hasExtra(CatalogActivity.EXTRA_CATEGORY)||prior.hasExtra(CatalogActivity.EXTRA_CATEGORY)!=intent.hasExtra(CatalogActivity.EXTRA_CATEGORY)||
-                prior.getLongExtra(CatalogActivity.EXTRA_CATEGORY,0)!=intent.getLongExtra(CatalogActivity.EXTRA_CATEGORY,0);
-        else if(this instanceof RemoteActivity)
-            changed=!java.util.Objects.equals(prior.getStringExtra(RemoteActivity.EXTRA_SCREEN),intent.getStringExtra(RemoteActivity.EXTRA_SCREEN));
-        else if(this instanceof ProductDetailActivity)
-            changed=prior.getLongExtra(ProductDetailActivity.EXTRA_PRODUCT,0)!=intent.getLongExtra(ProductDetailActivity.EXTRA_PRODUCT,0);
-        if(!changed)intent.removeExtra(EXTRA_NAVIGATION);
+        if(intent.hasExtra(EXTRA_ROUTE_GENERATION)&&intent.getLongExtra(EXTRA_ROUTE_GENERATION,-1)!=services.navigation().routeGeneration())return;
+        if(this instanceof CatalogActivity&&Intent.ACTION_MAIN.equals(intent.getAction())&&intent.hasCategory(Intent.CATEGORY_LAUNCHER))
+            services.navigation().select(NavigationState.Tab.SHOP);
+        Intent prior=getIntent();
+        NavigationState.Command command=navigationCommand(intent);
+        boolean changed=this instanceof RemoteActivity&&!java.util.Objects.equals(prior.getStringExtra(RemoteActivity.EXTRA_SCREEN),intent.getStringExtra(RemoteActivity.EXTRA_SCREEN))||
+            this instanceof ProductDetailActivity&&prior.getLongExtra(ProductDetailActivity.EXTRA_PRODUCT,0)!=intent.getLongExtra(ProductDetailActivity.EXTRA_PRODUCT,0);
         setIntent(intent);
-        if(changed)onResourceIntentChanged();
+        boundRouteGeneration=services.navigation().routeGeneration();
+        if(this instanceof CatalogActivity)((CatalogActivity)this).onNavigationIntent(intent,command);
+        else if(changed)onResourceIntentChanged();
+        intent.removeExtra(EXTRA_NAVIGATION);intent.removeExtra(EXTRA_NAVIGATION_COMMAND);intent.removeExtra(EXTRA_ROUTE_GENERATION);
+    }
+    static NavigationState.Command navigationCommand(Intent intent){
+        String value=intent.getStringExtra(EXTRA_NAVIGATION_COMMAND);
+        return NavigationState.Command.APPLY_CATEGORY.name().equals(value)?NavigationState.Command.APPLY_CATEGORY:NavigationState.Command.RESTORE;
     }
     protected void onResourceIntentChanged(){recreate();}
-    @Override protected void onSaveInstanceState(Bundle out){out.putSerializable("navigation_snapshot",services.navigation().snapshot());super.onSaveInstanceState(out);}
+    @Override protected void onSaveInstanceState(Bundle out){
+        if(ownsRoute(services.navigation().current()))captureNavigationAnchor();
+        out.putSerializable("navigation_snapshot",services.navigation().snapshot());super.onSaveInstanceState(out);
+    }
     @Override public void onBackPressed(){if(!navigator.back())super.onBackPressed();}
     protected void captureNavigationAnchor(){}
+    protected boolean ownsRoute(NavigationState.Route route){
+        if(boundRouteGeneration!=services.navigation().routeGeneration()||route==null)return false;
+        if(this instanceof CatalogActivity)return route.kind==NavigationState.Kind.TAB&&route.tab==NavigationState.Tab.SHOP;
+        if(this instanceof RemoteActivity)return route.kind==NavigationState.Kind.REMOTE&&
+            java.util.Objects.equals(route.pageId,getIntent().getStringExtra(RemoteActivity.EXTRA_SCREEN))||
+            route.kind==NavigationState.Kind.TAB&&route.tab==NavigationState.Tab.EXPLORE&&getIntent().getStringExtra(RemoteActivity.EXTRA_SCREEN)==null;
+        if(this instanceof ProductDetailActivity)return route.kind==NavigationState.Kind.PRODUCT&&route.productId==getIntent().getLongExtra(ProductDetailActivity.EXTRA_PRODUCT,0);
+        if(this instanceof AuthActivity)return route.kind==NavigationState.Kind.TAB&&route.tab==NavigationState.Tab.ACCOUNT;
+        if(this instanceof SettingsActivity)return route.kind==NavigationState.Kind.TAB&&route.tab==NavigationState.Tab.SETTINGS;
+        return false;
+    }
     void navigateTab(NavigationState.Tab tab){
         switch(tab){
             case SHOP:open(CatalogActivity.class);break;

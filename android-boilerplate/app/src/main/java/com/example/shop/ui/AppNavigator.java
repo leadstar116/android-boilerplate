@@ -11,36 +11,44 @@ final class AppNavigator {
     private final NavigationState state;
     AppNavigator(Activity host){this.host=host;state=((ShopApplication)host.getApplication()).services().navigation();}
     void open(Class<? extends Activity> destination){
+        if(!mayNavigate())return;
         NavigationState.Tab tab=tab(destination);
         if(tab!=null)capture();
-        if(tab!=null&&state.select(tab))launch(state.current());
+        if(tab!=null&&state.select(tab))launch(state.restoreTransition());
     }
-    void product(long id){capture();if(state.product(id))launch(state.current());}
-    void catalog(long categoryId){capture();if(state.catalog(categoryId))launch(state.current());}
+    void product(long id){if(!mayNavigate())return;capture();if(state.product(id))launch(state.restoreTransition());}
+    void catalog(long categoryId){
+        if(!mayNavigate())return;
+        capture();NavigationState.Transition command=state.categoryTransition(categoryId);
+        if(command!=null)launch(command);
+    }
     void screen(String id){
         if(id==null){open(RemoteActivity.class);return;}
-        capture();if(state.remote(id))launch(state.current());
+        if(!mayNavigate())return;
+        capture();if(state.remote(id))launch(state.restoreTransition());
     }
-    /** False means the Shop root may finish normally. */
+    /** Consumes Back; empty Shop history finishes the whole bounded task. */
     boolean back(){
+        if(!mayNavigate()){host.finish();return true;}
         capture();
-        NavigationState.Route route=state.back();
-        if(route==null)return false;
-        Class<? extends Activity> target=target(route);
-        launch(route);
-        if(target!=host.getClass())host.finish();
+        NavigationState.Transition command=state.backTransition();
+        if(command==null){host.finishAffinity();return true;}
+        launch(command);
         return true;
     }
+    private boolean mayNavigate(){return !(host instanceof AppActivity)||((AppActivity)host).ownsRoute(state.current());}
     private void capture(){if(host instanceof AppActivity)((AppActivity)host).captureNavigationAnchor();}
-    private void launch(NavigationState.Route route){
+    private void launch(NavigationState.Transition command){
+        NavigationState.Route route=command.route;
         Class<? extends Activity> target=target(route);
         Intent intent=new Intent(host,target);
-        intent.addFlags((route.kind==NavigationState.Kind.TAB?
-            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT:Intent.FLAG_ACTIVITY_CLEAR_TOP)|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         intent.putExtra(AppActivity.EXTRA_NAVIGATION,true);
+        intent.putExtra(AppActivity.EXTRA_NAVIGATION_COMMAND,command.command.name());
+        intent.putExtra(AppActivity.EXTRA_ROUTE_GENERATION,state.routeGeneration());
         if(route.kind==NavigationState.Kind.PRODUCT)intent.putExtra(ProductDetailActivity.EXTRA_PRODUCT,route.productId);
         if(route.kind==NavigationState.Kind.REMOTE)intent.putExtra(RemoteActivity.EXTRA_SCREEN,route.pageId);
-        if(route.categoryAction)intent.putExtra(CatalogActivity.EXTRA_CATEGORY,route.categoryId);
+        if(command.command==NavigationState.Command.APPLY_CATEGORY)intent.putExtra(CatalogActivity.EXTRA_CATEGORY,route.categoryId);
         host.startActivity(intent);
     }
     private Class<? extends Activity> target(NavigationState.Route route){

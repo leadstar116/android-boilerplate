@@ -99,4 +99,109 @@ public class NavigationStateTest {
         assertEquals(NavigationState.Tab.SHOP,nav.current().tab);
         assertNull(nav.back());
     }
+    @Test public void nestedCategoryHistoryOwnsEachShopAnchor(){
+        NavigationState nav=new NavigationState();
+        nav.shop(new NavigationState.ShopAnchor("coffee",9,23,-12));
+        assertTrue(nav.catalog(4));
+        nav.shop(new NavigationState.ShopAnchor("",4,4,-3));
+        assertTrue(nav.catalog(2));
+        nav.shop(new NavigationState.ShopAnchor("",2,7,-5));
+        nav.back();
+        assertEquals(4,nav.shop().categoryId);assertEquals(4,nav.shop().firstVisible);assertEquals(-3,nav.shop().offsetPx);
+        nav.back();
+        assertEquals("coffee",nav.shop().query);assertEquals(9,nav.shop().categoryId);
+        assertEquals(23,nav.shop().firstVisible);assertEquals(-12,nav.shop().offsetPx);
+    }
+    @Test public void evictedCategoryEntryDoesNotResurrectAnOlderShopAnchor(){
+        NavigationState nav=new NavigationState();
+        nav.shop(new NavigationState.ShopAnchor("old",9,23,-12));
+        nav.catalog(4);
+        nav.shop(new NavigationState.ShopAnchor("current",4,7,-5));
+        for(int id=1;id<=NavigationState.MAX_HISTORY+1;id++)nav.product(id);
+        assertEquals(NavigationState.MAX_HISTORY,nav.historySize());
+        for(int i=0;i<NavigationState.MAX_HISTORY;i++)nav.back();
+        assertEquals(NavigationState.Tab.SHOP,nav.back().tab);
+        assertEquals("current",nav.shop().query);
+        assertEquals(4,nav.shop().categoryId);
+        assertNull(nav.back());
+    }
+    @Test public void olderSameRouteSnapshotCannotOverwriteNewerAnchor(){
+        NavigationState nav=new NavigationState();nav.select(NavigationState.Tab.EXPLORE);
+        nav.directoryPosition(2);NavigationState.Snapshot older=nav.snapshot();
+        nav.directoryPosition(17);NavigationState.Snapshot newer=nav.snapshot();
+        NavigationState fresh=new NavigationState();fresh.restoreIfFresh(newer);fresh.restoreIfFresh(older);
+        assertEquals(17,fresh.directoryPosition());
+    }
+    @Test public void categoryApplyAndBackRestoreAreDifferentCommands(){
+        NavigationState nav=new NavigationState();
+        nav.shop(new NavigationState.ShopAnchor("coffee",9,23,-12));
+        NavigationState.Transition apply=nav.categoryTransition(4);
+        assertEquals(NavigationState.Command.APPLY_CATEGORY,apply.command);
+        assertEquals("",apply.shop.query);assertEquals(4,apply.shop.categoryId);
+        nav.shop(new NavigationState.ShopAnchor("tea",4,5,-3));
+        assertTrue(nav.product(11));
+        NavigationState.Transition restore=nav.backTransition();
+        assertEquals(NavigationState.Command.RESTORE,restore.command);
+        assertEquals("tea",restore.shop.query);assertEquals(4,restore.shop.categoryId);
+        assertEquals(5,restore.shop.firstVisible);assertEquals(-3,restore.shop.offsetPx);
+        restore=nav.backTransition();
+        assertEquals(NavigationState.Command.RESTORE,restore.command);
+        assertEquals("coffee",restore.shop.query);assertEquals(9,restore.shop.categoryId);
+    }
+    @Test public void sameCategoryAfterQueryChangeIsNewActionThenRestoresQuery(){
+        NavigationState nav=new NavigationState();
+        assertNotNull(nav.categoryTransition(4));
+        assertNull(nav.categoryTransition(4));
+        nav.shop(new NavigationState.ShopAnchor("tea",4,3,-2));
+        assertNotNull(nav.categoryTransition(4));
+        assertEquals("",nav.shop().query);
+        nav.back();assertEquals("tea",nav.shop().query);assertEquals(3,nav.shop().firstVisible);
+    }
+    @Test public void anchorsAndFormModeAdvanceSnapshotOrder(){
+        NavigationState nav=new NavigationState();
+        NavigationState.Snapshot old=nav.snapshot();
+        nav.shop(new NavigationState.ShopAnchor("coffee",1,8,-7));
+        NavigationState.Snapshot shop=nav.snapshot();
+        nav.directory(new NavigationState.DirectoryAnchor(17,-4));
+        NavigationState.Snapshot directory=nav.snapshot();
+        nav.registerMode(true);
+        NavigationState.Snapshot register=nav.snapshot();
+        nav.remoteScroll("about",29);
+        NavigationState.Snapshot remote=nav.snapshot();
+        assertTrue(old.revision<shop.revision&&shop.revision<directory.revision&&directory.revision<register.revision&&register.revision<remote.revision);
+        NavigationState fresh=new NavigationState();fresh.restoreIfFresh(remote);fresh.restoreIfFresh(old);
+        assertEquals("coffee",fresh.shop().query);assertEquals(17,fresh.directory().firstVisible);
+        assertEquals(-4,fresh.directory().offsetPx);assertTrue(fresh.registerMode());assertEquals(29,fresh.remoteScroll("about"));
+    }
+    @Test public void remotePageAndDirectoryOffsetsReturnAcrossProductAndSettings(){
+        NavigationState nav=new NavigationState();nav.select(NavigationState.Tab.EXPLORE);
+        nav.directory(new NavigationState.DirectoryAnchor(9,-6));nav.remote("about");
+        nav.remoteScroll("about",340);nav.product(5);nav.back();
+        assertEquals("about",nav.current().pageId);assertEquals(340,nav.remoteScroll("about"));
+        nav.select(NavigationState.Tab.SETTINGS);nav.back();
+        assertEquals("about",nav.current().pageId);assertEquals(340,nav.remoteScroll("about"));
+        nav.back();assertEquals(NavigationState.Tab.EXPLORE,nav.current().tab);
+        assertEquals(9,nav.directory().firstVisible);assertEquals(-6,nav.directory().offsetPx);
+    }
+    @Test public void corruptOrOversizedHistorySnapshotIsIgnored(){
+        NavigationState nav=new NavigationState();nav.select(NavigationState.Tab.EXPLORE);
+        NavigationState.Snapshot bad=nav.snapshot();bad.history.add(null);
+        NavigationState fresh=new NavigationState();fresh.restoreIfFresh(bad);
+        assertEquals(NavigationState.Tab.SHOP,fresh.current().tab);
+        NavigationState.Snapshot tooMany=nav.snapshot();
+        while(tooMany.history.size()<=NavigationState.MAX_HISTORY)tooMany.history.add(tooMany.history.get(0));
+        fresh.restoreIfFresh(tooMany);
+        assertEquals(0,fresh.historySize());
+    }
+    @Test public void routeGenerationInvalidatesOldHostButAnchorEditsDoNot(){
+        NavigationState nav=new NavigationState();long initial=nav.routeGeneration();
+        nav.shop(new NavigationState.ShopAnchor("tea",1,2,-3));
+        assertEquals(initial,nav.routeGeneration());
+        nav.catalog(4);long category=nav.routeGeneration();
+        assertTrue(category>initial);assertFalse(nav.select(NavigationState.Tab.SHOP));
+        assertEquals(category,nav.routeGeneration());
+        nav.shop(new NavigationState.ShopAnchor("tea",4,2,-3));
+        assertTrue(nav.categoryTransition(4)!=null);
+        assertTrue(nav.routeGeneration()>category);
+    }
 }

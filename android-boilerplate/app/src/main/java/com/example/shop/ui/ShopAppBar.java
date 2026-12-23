@@ -8,7 +8,8 @@ import android.widget.TextView;
 import com.example.shop.R;
 import com.example.shop.data.ThemeTokens;
 
-/** Native 56dp app bar; the root adds safe-area padding once. */
+/** Programmatic 56dp bar; the root adds safe-area padding and host supplies Back action. */
+@android.annotation.SuppressLint("ViewConstructor")
 final class ShopAppBar extends LinearLayout {
     private final ImageButton backButton;
     private final TextView label;

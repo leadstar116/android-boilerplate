@@ -67,7 +67,9 @@ public final class AuthActivity extends AppActivity {
             message.setText(state.kind==AuthState.Kind.REVOKING?R.string.retrying_signout:R.string.please_wait);
             retryStatus.setVisibility(View.GONE);return;
         }
-        if(state.kind==AuthState.Kind.EXPIRED||state.kind==AuthState.Kind.SIGNED_OUT||state.kind==AuthState.Kind.REVOCATION_PENDING||state.kind==AuthState.Kind.REVOCATION_FAILED)register=false;
+        if(state.kind==AuthState.Kind.EXPIRED||state.kind==AuthState.Kind.REVOCATION_PENDING||state.kind==AuthState.Kind.REVOCATION_FAILED){
+            if(register){register=false;formVisible=false;services.navigation().registerMode(false);}
+        }
         if(!formVisible)form();
         submit.setEnabled(true);toggle.setEnabled(true);
         retryStatus.setVisibility(controller.canRetry()?View.VISIBLE:View.GONE);
@@ -98,7 +100,7 @@ public final class AuthActivity extends AppActivity {
         password.setHint(R.string.password_hint);tint(password);fill(content,password);space(content,16);
         message=text("",14,MUTED,false);fill(content,message);
         submit=button(getString(register?R.string.register:R.string.log_in),true,this::signIn);
-        toggle=button(getString(register?R.string.already_registered:R.string.create_account),false,()->{register=!register;form();});
+        toggle=button(getString(register?R.string.already_registered:R.string.create_account),false,()->{register=!register;services.navigation().registerMode(register);form();});
         fill(content,submit);space(content,8);fill(content,toggle);
         retryStatus=button(getString(R.string.retry),false,()->controller.retry());fill(content,retryStatus);retryStatus.setVisibility(View.GONE);
         resetStatus=button(getString(R.string.reset_local_session),false,this::confirmReset);fill(content,resetStatus);resetStatus.setVisibility(View.GONE);
@@ -116,15 +118,22 @@ public final class AuthActivity extends AppActivity {
         if(controller.canRetry()){fill(content,button(getString(R.string.retry),false,()->controller.retry()));space(content,8);}
         else if(pending){fill(content,button(getString(R.string.retry_pending_signout),false,()->controller.retryPending()));space(content,8);}
         if(controller.canResetLocal()){fill(content,button(getString(R.string.reset_local_session),false,this::confirmReset));space(content,8);}
-        if(allowLogout)fill(content,button(getString(R.string.log_out),true,()->controller.signOut()));
+        if(allowLogout)fill(content,button(getString(R.string.log_out),true,()->{
+            register=false;services.navigation().registerMode(false);controller.signOut();
+        }));
     }
     private void confirmReset(){
         new android.app.AlertDialog.Builder(this).setTitle(R.string.reset_local_session)
             .setMessage(R.string.reset_local_session_warning)
             .setNegativeButton(android.R.string.cancel,null)
-            .setPositiveButton(R.string.reset_local_session,(dialog,which)->controller.resetLocal()).show();
+            .setPositiveButton(R.string.reset_local_session,(dialog,which)->{
+                register=false;services.navigation().registerMode(false);controller.resetLocal();
+            }).show();
     }
-    @Override protected void onSaveInstanceState(Bundle state){services.navigation().registerMode(register);state.putBoolean("register",register);super.onSaveInstanceState(state);}
+    @Override protected void onSaveInstanceState(Bundle state){
+        if(ownsRoute(services.navigation().current()))services.navigation().registerMode(register);
+        state.putBoolean("register",register);super.onSaveInstanceState(state);
+    }
     @Override protected void captureNavigationAnchor(){services.navigation().registerMode(register);}
     @Override protected void onDestroy(){
         try{authObserver.close();}catch(Exception ignored){}
