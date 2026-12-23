@@ -7,19 +7,32 @@ import android.widget.*;
 import androidx.recyclerview.widget.RecyclerView;
 import com.example.shop.data.ThemeTokens;
 import com.example.shop.model.Product;
+import com.example.shop.presentation.ScreenState;
+import com.example.shop.network.NetworkFailure;
 import java.util.*;
 
 final class ProductAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder>{
     interface Click {void open(Product product);}
     private final AppActivity activity;
     private final Click click;
+    private final Runnable retry;
     private final ArrayList<Product> data=new ArrayList<>();
     private boolean skeleton=true;
-    ProductAdapter(AppActivity activity,Click click){this.activity=activity;this.click=click;setHasStableIds(true);}
-    @Override public int getItemCount(){return skeleton?7:data.size();}
-    @Override public int getItemViewType(int position){return skeleton?0:1;}
-    @Override public long getItemId(int position){return skeleton?-100-position:data.get(position).id;}
+    private ScreenState.Kind statusKind=ScreenState.Kind.LOADING;
+    private String statusMessage;
+    private NetworkFailure.Kind statusFailure;
+    ProductAdapter(AppActivity activity,Click click,Runnable retry){this.activity=activity;this.click=click;this.retry=retry;setHasStableIds(true);}
+    private int rowCount(){return skeleton?7:data.size();}
+    @Override public int getItemCount(){return rowCount()+1;}
+    @Override public int getItemViewType(int position){return position==rowCount()?2:skeleton?0:1;}
+    @Override public long getItemId(int position){return position==rowCount()?-999999:skeleton?-100-position:data.get(position).id;}
     int size(){return data.size();}
+    boolean hasLoadedRows(){return !skeleton;}
+    long productIdAt(int position){return !skeleton&&position>=0&&position<data.size()?data.get(position).id:-1;}
+    void status(ScreenState.Kind kind,String message,NetworkFailure.Kind failure){
+        if(statusKind==kind&&java.util.Objects.equals(statusMessage,message)&&statusFailure==failure)return;
+        statusKind=kind;statusMessage=message;statusFailure=failure;notifyItemChanged(rowCount());
+    }
     void loading(){
         if(skeleton)return;
         int old=getItemCount();data.clear();skeleton=true;
@@ -27,7 +40,7 @@ final class ProductAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder>
         notifyItemRangeInserted(0,getItemCount());
     }
     void submit(List<Product> products){
-        if(skeleton){int old=getItemCount();skeleton=false;data.clear();data.addAll(products);notifyItemRangeRemoved(0,old);if(!data.isEmpty())notifyItemRangeInserted(0,data.size());return;}
+        if(skeleton){int old=getItemCount();skeleton=false;data.clear();data.addAll(products);notifyItemRangeRemoved(0,old);notifyItemRangeInserted(0,getItemCount());return;}
         int common=0;
         while(common<data.size()&&common<products.size()&&data.get(common).id==products.get(common).id)common++;
         for(int i=0;i<common;i++){
@@ -57,6 +70,11 @@ final class ProductAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder>
         View v=new View(activity);v.setBackground(activity.shape(ThemeTokens.SKELETON,8));v.setLayoutParams(new LinearLayout.LayoutParams(activity.dp(width),activity.dp(height)));return v;
     }
     @Override public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent,int type){
+        if(type==2){
+            StateView status=new StateView(activity,retry);
+            status.setLayoutParams(new RecyclerView.LayoutParams(-1,-2));
+            return new RecyclerView.ViewHolder(status){};
+        }
         LinearLayout row=card();
         if(type==0){
             row.addView(skeletonBar(ThemeTokens.PRODUCT_IMAGE_DP,ThemeTokens.PRODUCT_IMAGE_DP));LinearLayout lines=activity.vertical();lines.setPadding(activity.dp(12),0,0,0);
@@ -76,6 +94,7 @@ final class ProductAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder>
         return new ProductHolder(row,image,title,category,price);
     }
     @Override public void onBindViewHolder(RecyclerView.ViewHolder holder,int position){
+        if(getItemViewType(position)==2){((StateView)holder.itemView).show(statusKind,statusMessage,statusFailure);return;}
         if(!(holder instanceof ProductHolder))return;
         ProductHolder h=(ProductHolder)holder;Product p=data.get(position);
         h.title.setText(p.title);h.category.setText(p.category);h.price.setText(p.displayPrice());

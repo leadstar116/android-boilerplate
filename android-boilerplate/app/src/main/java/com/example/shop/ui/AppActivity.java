@@ -91,6 +91,7 @@ public abstract class AppActivity extends Activity {
         }
     }
     protected int dp(float value){return Math.round(value*getResources().getDisplayMetrics().density);}
+    protected boolean isKeyboardVisible(){return keyboardVisible;}
     protected int horizontalInsetDp(){return ThemeTokens.SCREEN_INSET_DP;}
     protected LinearLayout vertical(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);return v;}
     protected LinearLayout horizontal(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.HORIZONTAL);v.setGravity(Gravity.CENTER_VERTICAL);return v;}

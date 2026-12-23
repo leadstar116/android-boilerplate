@@ -23,6 +23,11 @@ public final class ScreenLoader<T> {
         requests.attach("screen",ticket,source.load(key,(value,error)->{
             if(!requests.complete("screen",ticket))return;
             if(error!=null){
+                if(error instanceof ApiClient.ApiException&&((ApiClient.ApiException)error).status==404){
+                    current=null;currentKey=null;
+                    view.render(ScreenState.errorHttp(null,FailureKind.type(error),404));
+                    return;
+                }
                 view.render(FailureKind.offline(error)?ScreenState.offline(current,null,FailureKind.type(error)):
                     error instanceof ApiClient.ApiException?ScreenState.errorHttp(current,FailureKind.type(error),((ApiClient.ApiException)error).status):
                     ScreenState.error(current,null,FailureKind.type(error)));

@@ -7,6 +7,8 @@
     <string name="catalog_heading">Browse products</string>
     <string name="clear_all_filters">Clear all filters</string>
     <string name="retry_categories">Retry categories</string>
+    <string name="show_filters">Show search and filters</string>
+    <string name="hide_filters">Hide search and filters</string>
     <string name="product_unavailable">This product is no longer available.</string>
     <string name="image_unavailable">Image unavailable for %1$s</string>
     <string name="tab_destination">%1$s tab</string>

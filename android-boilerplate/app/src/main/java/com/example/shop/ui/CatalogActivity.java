@@ -36,12 +36,17 @@ public final class CatalogActivity extends AppActivity {
     private HorizontalScrollView categoryScroll;
     private LinearLayout categoryChips;
     private Button clearAll,categoryRetry;
+    private Button filterToggle;
+    private ScrollView filterPanel;
+    private LinearLayout filterContent;
+    private boolean filtersOpen,compactFilters;
     private TextView categoryStatus;
-    private StateView stateView;
     private EditText searchField;
     private boolean programmaticFilter;
     private int pageCallCount;
     private boolean lastHasMore;
+    private ScreenState.Kind displayedKind=ScreenState.Kind.LOADING;
+    private CatalogAnchorCoordinator.Ticket positionTicket;
     private long selectedCategory;
     private String query="";
     private final Runnable searchNow=()->{controller.setFilter(query,selectedCategory);list.scrollToPosition(0);};
@@ -80,34 +85,45 @@ public final class CatalogActivity extends AppActivity {
             @Override public void categories(List<Category> values,boolean authoritative,ScreenState.Kind status){renderCategories(values,authoritative,status);}
         });
         titleBar(getString(R.string.app_name));
-        fill(root,text(getString(R.string.catalog_heading),23,INK,true));space(root,8);
-        fill(root,text(getString(R.string.search_products),com.example.shop.data.ThemeTokens.LABEL_SP,INK,true));space(root,4);
+        filterToggle=button(getString(R.string.show_filters),false,()->{
+            filtersOpen=!filtersOpen;updateFilterPanel();
+        });
+        filterToggle.setVisibility(View.GONE);fill(root,filterToggle);
+        filterPanel=new ScrollView(this);filterPanel.setFillViewport(false);
+        filterContent=vertical();filterPanel.addView(filterContent,new ScrollView.LayoutParams(-1,-2));
+        root.addView(filterPanel,new LinearLayout.LayoutParams(-1,-2));
+        fill(filterContent,text(getString(R.string.catalog_heading),23,INK,true));space(filterContent,8);
+        fill(filterContent,text(getString(R.string.search_products),com.example.shop.data.ThemeTokens.LABEL_SP,INK,true));space(filterContent,4);
         ShopControls.SearchControl searchControl=new ShopControls.SearchControl(this,query);
         EditText search=searchControl.input;searchField=search;search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         search.setFilters(new InputFilter[]{new InputFilter.LengthFilter(100)});
-        fill(root,searchControl);space(root,8);
-        fill(root,text(getString(R.string.filter_category),com.example.shop.data.ThemeTokens.LABEL_SP,INK,true));space(root,4);
+        fill(filterContent,searchControl);space(filterContent,8);
+        fill(filterContent,text(getString(R.string.filter_category),com.example.shop.data.ThemeTokens.LABEL_SP,INK,true));space(filterContent,4);
         categoryScroll=new HorizontalScrollView(this);categoryScroll.setHorizontalScrollBarEnabled(false);
         categoryScroll.setContentDescription(getString(R.string.filter_category));
-        categoryChips=horizontal();categoryScroll.addView(categoryChips);fill(root,categoryScroll);
+        categoryChips=horizontal();categoryScroll.addView(categoryChips);fill(filterContent,categoryScroll);
         clearAll=button(getString(R.string.clear_all_filters),false,this::clearAllFilters);
-        fill(root,clearAll);
-        categoryStatus=text("",12,MUTED,false);fill(root,categoryStatus);categoryStatus.setVisibility(View.GONE);
+        fill(filterContent,clearAll);
+        categoryStatus=text("",12,MUTED,false);fill(filterContent,categoryStatus);categoryStatus.setVisibility(View.GONE);
         categoryRetry=button(getString(R.string.retry_categories),false,()->controller.refreshCategories());
-        fill(root,categoryRetry);categoryRetry.setVisibility(View.GONE);
-        setCategories(Collections.emptyList(),false);space(root,8);
+        fill(filterContent,categoryRetry);categoryRetry.setVisibility(View.GONE);
+        setCategories(Collections.emptyList(),false);space(filterContent,8);
         list=new RecyclerView(this);manager=new LinearLayoutManager(this);list.setLayoutManager(manager);list.setHasFixedSize(false);
-        list.setItemAnimator(null);adapter=new ProductAdapter(this,p->navigator.product(p.id));
+        list.setItemAnimator(null);adapter=new ProductAdapter(this,p->navigator.product(p.id),()->controller.retry());
         list.setAdapter(adapter);root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
-        stateView=new StateView(this,()->controller.retry());fill(root,stateView);
         bottomNav(NavigationState.Tab.SHOP);
+        root.addOnLayoutChangeListener((v,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->updateFilterPanel());
+        View.OnFocusChangeListener searchFocus=search.getOnFocusChangeListener();
+        search.setOnFocusChangeListener((v,focused)->{
+            if(searchFocus!=null)searchFocus.onFocusChange(v,focused);
+            if(focused&&compactFilters){filtersOpen=true;updateFilterPanel();}
+        });
         search.addTextChangedListener(new TextWatcher(){
             @Override public void beforeTextChanged(CharSequence s,int st,int c,int a){}
             @Override public void onTextChanged(CharSequence s,int st,int before,int count){
                 if(programmaticFilter)return;
                 query=s.toString().trim();anchors.filterChanged();updateClearAll();
-                controller.invalidatePending();adapter.loading();list.scrollToPosition(0);
-                stateView.show(ScreenState.Kind.LOADING,getString(R.string.loading_products));
+                controller.invalidatePending();list.scrollToPosition(0);
                 debounce.removeCallbacks(searchNow);debounce.postDelayed(searchNow,300);
             }
             @Override public void afterTextChanged(Editable e){}
@@ -117,13 +133,19 @@ public final class CatalogActivity extends AppActivity {
         });
         list.addOnScrollListener(new RecyclerView.OnScrollListener(){
             @Override public void onScrolled(RecyclerView view,int dx,int dy){
-                if(dy>0&&manager.findLastVisibleItemPosition()>=adapter.getItemCount()-5)controller.next();
+                if(dy>0&&manager.findLastVisibleItemPosition()>=adapter.size()-4)controller.next();
+            }
+            @Override public void onScrollStateChanged(RecyclerView view,int state){
+                if(state==RecyclerView.SCROLL_STATE_DRAGGING||state==RecyclerView.SCROLL_STATE_SETTLING)
+                    anchors.filterChanged();
             }
         });
-        list.addOnLayoutChangeListener((view,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->completeAnchorIfVisible());
+        list.addOnLayoutChangeListener((view,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->completeAnchorIfVisible(positionTicket));
+        list.getViewTreeObserver().addOnGlobalLayoutListener(()->completeAnchorIfVisible(positionTicket));
         controller.loadCategories();controller.setFilter(query,selectedCategory);
     }
     void onNavigationIntent(android.content.Intent intent,NavigationState.Command command){
+        positionTicket=null;
         NavigationState.ShopAnchor anchor=services.navigation().shop();
         if(command==NavigationState.Command.APPLY_CATEGORY){
             long category=intent.getLongExtra(EXTRA_CATEGORY,0);
@@ -132,7 +154,7 @@ public final class CatalogActivity extends AppActivity {
         }
         if(CatalogCategoryPolicy.resolve(anchor.categoryId,knownCategories,categoriesAuthoritative)==CatalogCategoryPolicy.Resolution.REMOVED){
             anchor=new NavigationState.ShopAnchor(anchor.query,0,0,0);
-            services.navigation().shop(anchor);
+            if(ownsRoute(services.navigation().current()))services.navigation().shop(anchor);
         }
         final NavigationState.ShopAnchor requested=anchor;
         CatalogRoutePlan plan=CatalogRoutePlan.decide(command,anchor,query,selectedCategory,adapter.size());
@@ -154,14 +176,14 @@ public final class CatalogActivity extends AppActivity {
             anchors.restore(anchor);
             if(plan.scrollLoaded){
                 manager.scrollToPositionWithOffset(anchor.firstVisible,anchor.offsetPx);
-                list.post(this::completeAnchorIfVisible);
+                schedulePosition(lastHasMore);
             }else controller.replay();
         }
     }
-    private void renderProducts(ScreenState<List<Product>> screen,boolean append,boolean hasMore){
-        lastHasMore=hasMore;
+    void renderProducts(ScreenState<List<Product>> screen,boolean append,boolean hasMore){
+        displayedKind=screen.kind;lastHasMore=hasMore;positionTicket=null;
         if(screen.kind==ScreenState.Kind.LOADING&&screen.data.isEmpty()){
-            adapter.loading();stateView.show(ScreenState.Kind.LOADING,getString(R.string.loading_products));return;
+            adapter.loading();adapter.status(ScreenState.Kind.LOADING,getString(R.string.loading_products),null);return;
         }
         if(screen.kind==ScreenState.Kind.CONTENT&&append){
             if(screen.data.size()>adapter.size())adapter.append(screen.data.subList(adapter.size(),screen.data.size()));
@@ -173,21 +195,25 @@ public final class CatalogActivity extends AppActivity {
         if(screen.kind==ScreenState.Kind.LOADING)message=getString(R.string.loading_more);
         else if(screen.kind==ScreenState.Kind.EMPTY)message=getString(R.string.no_matching_products);
         else if(screen.kind==ScreenState.Kind.CONTENT&&!hasMore)message=getString(R.string.end_of_results);
-        stateView.show(screen.kind,message,screen.failure);
+        adapter.status(screen.kind,message,screen.failure);
         if(screen.kind==ScreenState.Kind.CONTENT||screen.kind==ScreenState.Kind.EMPTY){
             CatalogAnchorCoordinator.Step step=anchors.step(query,selectedCategory,adapter.size(),hasMore,true);
-            if(step==CatalogAnchorCoordinator.Step.MORE){controller.next();return;}
-            if(step==CatalogAnchorCoordinator.Step.EMPTY){anchors.positioned();services.navigation().shop(new NavigationState.ShopAnchor(query,selectedCategory,0,0));}
-            if(step==CatalogAnchorCoordinator.Step.POSITION){
-                manager.scrollToPositionWithOffset(anchors.position(adapter.size()),anchors.offset(adapter.size()));
-                list.post(this::completeAnchorIfVisible);
+            if(step==CatalogAnchorCoordinator.Step.MORE){if(ownsRoute(services.navigation().current()))controller.next();return;}
+            if(step==CatalogAnchorCoordinator.Step.EMPTY&&screen.kind==ScreenState.Kind.EMPTY&&
+                ownsRoute(services.navigation().current())){
+                anchors.positioned();services.navigation().shop(new NavigationState.ShopAnchor(query,selectedCategory,0,0));
             }
+            if(step==CatalogAnchorCoordinator.Step.POSITION)schedulePosition(hasMore);
         }
-        if(screen.kind==ScreenState.Kind.CONTENT&&hasMore)list.post(()->{
-            if(!isDestroyed()&&!list.canScrollVertically(1))controller.next();
-        });
+        if(screen.kind==ScreenState.Kind.CONTENT&&hasMore){
+            final long generation=controller.pageGeneration();
+            list.post(()->{
+                if(!isDestroyed()&&generation==controller.pageGeneration()&&displayedKind==ScreenState.Kind.CONTENT&&
+                    ownsRoute(services.navigation().current())&&!list.canScrollVertically(1))controller.next();
+            });
+        }
     }
-    private void renderCategories(List<Category> values,boolean authoritative,ScreenState.Kind status){
+    void renderCategories(List<Category> values,boolean authoritative,ScreenState.Kind status){
         if(status==ScreenState.Kind.ERROR||status==ScreenState.Kind.OFFLINE){
             categoryStatus.setText(R.string.category_refresh_error);categoryStatus.setVisibility(View.VISIBLE);
             categoryRetry.setVisibility(View.VISIBLE);return;
@@ -204,7 +230,10 @@ public final class CatalogActivity extends AppActivity {
         choices.clear();choices.add(new Category(0,getString(R.string.all_categories),0,""));choices.addAll(source);
         CatalogCategoryPolicy.Resolution resolution=CatalogCategoryPolicy.resolve(selectedCategory,source,authoritative);
         boolean removed=resolution==CatalogCategoryPolicy.Resolution.REMOVED;
-        if(removed){selectedCategory=0;anchors.filterChanged();services.navigation().shop(new NavigationState.ShopAnchor(query,0,0,0));}
+        if(removed){
+            selectedCategory=0;anchors.filterChanged();
+            if(ownsRoute(services.navigation().current()))services.navigation().shop(new NavigationState.ShopAnchor(query,0,0,0));
+        }
         if(resolution==CatalogCategoryPolicy.Resolution.PROVISIONAL)
             choices.add(new Category(selectedCategory,getString(R.string.selected_category),0,""));
         categoryChips.removeAllViews();
@@ -230,6 +259,19 @@ public final class CatalogActivity extends AppActivity {
         controller.setFilter("",0);list.scrollToPosition(0);
     }
     private void updateClearAll(){if(clearAll!=null)clearAll.setVisibility(query.isEmpty()&&selectedCategory==0?View.GONE:View.VISIBLE);}
+    private void updateFilterPanel(){
+        if(root==null||filterPanel==null||filterToggle==null||root.getHeight()==0)return;
+        int usable=root.getHeight()-root.getPaddingTop()-root.getPaddingBottom();
+        compactFilters=usable<dp(510);
+        if(compactFilters&&isKeyboardVisible()&&searchField!=null&&searchField.hasFocus())filtersOpen=true;
+        filterToggle.setVisibility(compactFilters?View.VISIBLE:View.GONE);
+        filterToggle.setText(getString(filtersOpen?R.string.hide_filters:R.string.show_filters));
+        filterPanel.setVisibility(!compactFilters||filtersOpen?View.VISIBLE:View.GONE);
+        int wanted=compactFilters?Math.min(dp(220),Math.max(dp(96),usable/3)):-2;
+        LinearLayout.LayoutParams params=(LinearLayout.LayoutParams)filterPanel.getLayoutParams();
+        if(params.height!=wanted){params.height=wanted;filterPanel.setLayoutParams(params);}
+        setBottomNavVisible(!compactFilters||!filtersOpen);
+    }
     @Override protected void onSaveInstanceState(Bundle state){
         if(ownsRoute(services.navigation().current()))captureNavigationAnchor();
         state.putLong("category",selectedCategory);state.putString("query",query);
@@ -238,7 +280,7 @@ public final class CatalogActivity extends AppActivity {
         super.onSaveInstanceState(state);
     }
     @Override protected void captureNavigationAnchor(){
-        if(manager==null)return;
+        if(manager==null||!ownsRoute(services.navigation().current()))return;
         services.navigation().shop(anchors.capture(query,selectedCategory,manager.findFirstVisibleItemPosition(),visibleOffset()));
     }
     private int visibleOffset(){
@@ -246,15 +288,26 @@ public final class CatalogActivity extends AppActivity {
         int position=manager.findFirstVisibleItemPosition();View first=manager.findViewByPosition(position);
         return first==null?0:first.getTop()-list.getPaddingTop();
     }
-    private void completeAnchorIfVisible(){
-        NavigationState.ShopAnchor desired=anchors.desired();
-        if(desired==null||!desired.query.equals(query)||desired.categoryId!=selectedCategory)return;
+    private void schedulePosition(boolean hasMore){
+        if(displayedKind!=ScreenState.Kind.CONTENT||!adapter.hasLoadedRows()||adapter.size()==0)return;
         int position=anchors.position(adapter.size());
-        if(adapter.size()==0)return;
-        View target=manager.findViewByPosition(position);
-        if(target!=null&&(Math.abs(target.getTop()-list.getPaddingTop()-anchors.offset(adapter.size()))<=2||
-            !lastHasMore&&!list.canScrollVertically(1))){
-            anchors.positioned();captureNavigationAnchor();
+        CatalogAnchorCoordinator.Ticket ticket=anchors.ticket(query,selectedCategory,adapter.size(),hasMore,true,
+            controller.pageGeneration(),adapter.productIdAt(position));
+        if(ticket==null)return;
+        positionTicket=ticket;
+        manager.scrollToPositionWithOffset(ticket.row,ticket.offset);
+        list.post(()->completeAnchorIfVisible(ticket));
+    }
+    private void completeAnchorIfVisible(CatalogAnchorCoordinator.Ticket ticket){
+        if(ticket==null||isDestroyed()||displayedKind!=ScreenState.Kind.CONTENT||
+            !ownsRoute(services.navigation().current())||list.getVisibility()!=View.VISIBLE||
+            list.getHeight()<=0||list.getWidth()<=0||!adapter.hasLoadedRows())return;
+        RecyclerView.ViewHolder holder=list.findViewHolderForAdapterPosition(ticket.row);
+        if(holder==null||holder.getItemViewType()!=1)return;
+        int actualOffset=holder.itemView.getTop()-list.getPaddingTop();
+        if(anchors.complete(ticket,query,selectedCategory,controller.pageGeneration(),holder.getAdapterPosition(),
+            holder.getItemId(),actualOffset,true,!list.canScrollVertically(1))){
+            positionTicket=null;captureNavigationAnchor();
         }
     }
     @Override protected void onDestroy(){debounce.removeCallbacksAndMessages(null);controller.close();super.onDestroy();}
