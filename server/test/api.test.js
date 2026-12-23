@@ -66,6 +66,16 @@ test('title, category name and category ID search',async()=>{
   assert.equal((await request('/products?q=%25')).body.items.length,0);
   assert.equal((await request('/products?q='+encodeURIComponent("' OR 1=1 --"))).body.items.length,0);
 });
+test('approved native catalog examples use the real seeded IDs and server category order',async()=>{
+  const first=await request('/products');
+  assert.deepEqual(first.body.items.slice(0,3).map(p=>p.id),[1,2,3]);
+  const categories=await request('/categories');
+  assert.deepEqual(categories.body.categories.map(c=>[c.id,c.title]),[
+    [1,'Electronics'],[2,'Home & Living'],[3,'Accessories'],[4,'Outdoor']]);
+  const mugs=await request('/products?q=mug&categoryId=2');
+  assert.deepEqual(mugs.body.items.map(p=>p.id),[6,38,70,102]);
+  assert.equal(mugs.body.nextCursor,null);
+});
 test('invalid filters and product detail',async()=>{
   for(const q of ['limit=0','limit=51','limit=1.2','cursor=-1','categoryId=abc','q[]=test'])assert.equal((await request('/products?'+q)).status,400);
   const p=await request('/products/1');assert.equal(p.status,200);assert.equal(p.body.id,1);assert.equal(typeof p.body.priceCents,'number');

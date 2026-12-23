@@ -53,4 +53,31 @@ public class CatalogControllerTest {
         controller.setFilter("a",0);controller.invalidatePending();controller.next();assertEquals(1,calls[0]);
         controller.setFilter("ab",0);assertEquals(2,calls[0]);controller.close();
     }
+    @Test public void liveReplayUsesRowsWithoutNewRequestAndAppendRetryUsesSameCursor() throws Exception {
+        class Port implements CatalogController.Port {
+            final List<String> cursors=new ArrayList<>();
+            final List<ScreenLoader.Callback<ProductPage>> callbacks=new ArrayList<>();
+            public Cancellable page(String q,long c,String cursor,ScreenLoader.Callback<ProductPage> done){
+                cursors.add(cursor);callbacks.add(done);return ()->{};
+            }
+            public Cancellable cachedCategories(ScreenLoader.Callback<List<Category>> done){return ()->{};}
+            public Cancellable refreshCategories(ScreenLoader.Callback<List<Category>> done){return ()->{};}
+        }
+        Port port=new Port();List<ScreenState<List<Product>>> states=new ArrayList<>();
+        CatalogController controller=new CatalogController(port,new CatalogController.View(){
+            public void products(ScreenState<List<Product>> state,boolean append,boolean more){states.add(state);}
+            public void categories(List<Category> rows,boolean authoritative,ScreenState.Kind kind){}
+        });
+        controller.setFilter("mug",2);
+        port.callbacks.get(0).done(new ProductPage(Arrays.asList(product(6)),"next"),null);
+        controller.replay();assertEquals(1,port.cursors.size());
+        assertEquals(ScreenState.Kind.CONTENT,states.get(states.size()-1).kind);
+        controller.next();assertEquals("next",port.cursors.get(1));
+        port.callbacks.get(1).done(null,new java.io.IOException("offline"));
+        assertEquals(1,states.get(states.size()-1).data.size());
+        controller.retry();assertEquals("next",port.cursors.get(2));
+        port.callbacks.get(2).done(new ProductPage(Arrays.asList(product(38),product(38)),null),null);
+        assertEquals(2,states.get(states.size()-1).data.size());
+        controller.close();
+    }
 }

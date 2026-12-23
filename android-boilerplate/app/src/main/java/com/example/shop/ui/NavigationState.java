@@ -189,6 +189,10 @@ public final class NavigationState {
         for(Entry entry:history)routes.add(entry.route);
         return routes;
     }
+    /** A newly created launcher task starts at Shop; an existing task or saved Activity does not call this. */
+    public synchronized void freshLauncherRoot(){
+        history.clear();current=Route.tab(Tab.SHOP);routeChanged();
+    }
     /** Instrumentation isolation only; never clears repositories, sessions, or preferences. */
     synchronized void resetForTests(){
         history.clear();current=Route.tab(Tab.SHOP);shop=new ShopAnchor("",0,0,0);

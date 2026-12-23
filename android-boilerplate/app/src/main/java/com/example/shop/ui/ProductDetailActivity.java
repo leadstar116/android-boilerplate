@@ -1,6 +1,7 @@
 package com.example.shop.ui;
 
 import android.os.Bundle;
+import android.view.View;
 import android.widget.*;
 import com.example.shop.R;
 import com.example.shop.model.Product;
@@ -22,19 +23,23 @@ public final class ProductDetailActivity extends AppActivity {
         },this::renderState);
         loader.load(Long.toString(getIntent().getLongExtra(EXTRA_PRODUCT,0)));
     }
-    private void renderState(ScreenState<Product> state){
-        if(state.data!=null){if(!same(lastRendered,state.data))render(state.data);}
+    void renderState(ScreenState<Product> state){
+        if(state.data!=null&&state.httpStatus!=404){if(!same(lastRendered,state.data))render(state.data);}
         else {
             if(currentImage!=null){currentImage.clear();currentImage=null;}
             lastRendered=null;
             content.removeAllViews();
             if(state.kind==ScreenState.Kind.LOADING){
-                ImageView placeholder=new ImageView(this);placeholder.setBackground(shape(LINE,16));
-                content.addView(placeholder,new LinearLayout.LayoutParams(-1,dp(240)));space(content,16);
+                ProductImageView placeholder=new ProductImageView(this);placeholder.heroRatio();
+                placeholder.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                content.addView(placeholder,new LinearLayout.LayoutParams(-1,-2));space(content,16);
             }
-            fill(content,stateView);
+            if(state.httpStatus==404){
+                fill(content,text(getString(R.string.product_unavailable),16,INK,false));
+                stateView.setVisibility(View.GONE);
+            }else fill(content,stateView);
         }
-        stateView.show(state.kind,state.kind==ScreenState.Kind.LOADING?getString(R.string.loading_product):null,state.failure);
+        if(state.httpStatus!=404)stateView.show(state.kind,state.kind==ScreenState.Kind.LOADING?getString(R.string.loading_product):null,state.failure);
     }
     private void render(Product product){
         if(currentImage!=null)currentImage.clear();
@@ -42,7 +47,7 @@ public final class ProductDetailActivity extends AppActivity {
         lastRendered=product;
         ProductImageView image=new ProductImageView(this);
         currentImage=image;
-        content.addView(image,new LinearLayout.LayoutParams(-1,dp(260)));
+        image.heroRatio();content.addView(image,new LinearLayout.LayoutParams(-1,-2));
         image.bind(services.api().imageUrl(product.imagePath),product.title,0,0,false);
         space(content,20);fill(content,text(product.category,14,MUTED,false));space(content,6);fill(content,text(product.title,25,INK,true));
         space(content,14);fill(content,text(product.displayPrice(),24,accentText(),true));space(content,20);

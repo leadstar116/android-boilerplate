@@ -36,6 +36,8 @@ public abstract class AppActivity extends Activity {
         super.onCreate(state);
         services=((ShopApplication)getApplication()).services();tasks=new TaskScope(services.io(),services.deadlines(),services.cleanup());navigator=new AppNavigator(this);accent=services.theme().accent();
         if(state!=null)try{services.navigation().restoreIfFresh((NavigationState.Snapshot)state.getSerializable("navigation_snapshot"));}catch(RuntimeException ignored){}
+        if(state==null&&this instanceof CatalogActivity&&Intent.ACTION_MAIN.equals(getIntent().getAction())&&
+            getIntent().hasCategory(Intent.CATEGORY_LAUNCHER))services.navigation().freshLauncherRoot();
         boundRouteGeneration=services.navigation().routeGeneration();
         getWindow().setStatusBarColor(Color.TRANSPARENT);getWindow().setNavigationBarColor(ThemeTokens.NAVIGATION_BAR);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|
@@ -48,8 +50,6 @@ public abstract class AppActivity extends Activity {
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);
         if(intent.hasExtra(EXTRA_ROUTE_GENERATION)&&intent.getLongExtra(EXTRA_ROUTE_GENERATION,-1)!=services.navigation().routeGeneration())return;
-        if(this instanceof CatalogActivity&&Intent.ACTION_MAIN.equals(intent.getAction())&&intent.hasCategory(Intent.CATEGORY_LAUNCHER))
-            services.navigation().select(NavigationState.Tab.SHOP);
         Intent prior=getIntent();
         NavigationState.Command command=navigationCommand(intent);
         boolean changed=this instanceof RemoteActivity&&!java.util.Objects.equals(prior.getStringExtra(RemoteActivity.EXTRA_SCREEN),intent.getStringExtra(RemoteActivity.EXTRA_SCREEN))||
@@ -91,11 +91,12 @@ public abstract class AppActivity extends Activity {
         }
     }
     protected int dp(float value){return Math.round(value*getResources().getDisplayMetrics().density);}
+    protected int horizontalInsetDp(){return ThemeTokens.SCREEN_INSET_DP;}
     protected LinearLayout vertical(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);return v;}
     protected LinearLayout horizontal(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.HORIZONTAL);v.setGravity(Gravity.CENTER_VERTICAL);return v;}
     protected void root(){
-        root=vertical();root.setBackgroundColor(BG);root.setPadding(dp(ThemeTokens.SCREEN_INSET_DP),dp(10),dp(ThemeTokens.SCREEN_INSET_DP),dp(12));
-        final int horizontal=dp(ThemeTokens.SCREEN_INSET_DP),top=dp(10),bottom=dp(12);
+        root=vertical();root.setBackgroundColor(BG);root.setPadding(dp(horizontalInsetDp()),dp(10),dp(horizontalInsetDp()),dp(12));
+        final int horizontal=dp(horizontalInsetDp()),top=dp(10),bottom=dp(12);
         root.setOnApplyWindowInsetsListener((view,insets)->{
             int left,up,right,down,ime;
             if(android.os.Build.VERSION.SDK_INT>=30){

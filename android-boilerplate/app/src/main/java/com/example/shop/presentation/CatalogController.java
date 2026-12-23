@@ -55,6 +55,14 @@ public final class CatalogController {
         }));
     }
     public void retry(){pages.retry();next();}
+    /** Replays current rows to a reselected live destination without issuing a request. */
+    public void replay(){
+        List<Product> data=pages.items();
+        ScreenState<List<Product>> state=pages.isLoading()?ScreenState.loading(data):
+            pages.isFailed()?ScreenState.error(data,null):
+            data.isEmpty()?ScreenState.empty(data):ScreenState.content(data);
+        view.products(state,false,!pages.isFinished());
+    }
     public void loadCategories(){
         long ticket=requests.begin("categories-cache","cache");
         if(ticket<0)return;

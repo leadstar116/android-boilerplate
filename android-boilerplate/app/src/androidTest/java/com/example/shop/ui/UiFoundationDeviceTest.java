@@ -12,8 +12,8 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.widget.Button;
 import android.widget.EditText;
-import android.widget.Spinner;
 import android.widget.ScrollView;
+import android.widget.HorizontalScrollView;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -190,7 +190,7 @@ public final class UiFoundationDeviceTest {
         try{
             RecyclerView list=find(catalog.getWindow().getDecorView(),RecyclerView.class);
             EditText search=findByDescription(catalog.getWindow().getDecorView(),catalog.getString(R.string.search_products),EditText.class);
-            Spinner category=findByDescription(catalog.getWindow().getDecorView(),catalog.getString(R.string.filter_category),Spinner.class);
+            HorizontalScrollView category=findByDescription(catalog.getWindow().getDecorView(),catalog.getString(R.string.filter_category),HorizontalScrollView.class);
             assertNotNull(list);assertNotNull(search);assertNotNull(category);
             instrument.runOnMainSync(()->search.setText("Edition"));
             waitUntil(()->((ProductAdapter)list.getAdapter()).size()>12);
@@ -198,20 +198,20 @@ public final class UiFoundationDeviceTest {
             instrument.runOnMainSync(()->manager.scrollToPositionWithOffset(10,-7));instrument.waitForIdleSync();
             int before=catalog.pageCallCount();
             instrument.runOnMainSync(()->catalog.navigator.catalog(4));
-            waitUntil(()->((com.example.shop.model.Category)category.getSelectedItem()).id==4&&((ProductAdapter)list.getAdapter()).size()>8);
+            waitUntil(()->selectedButton(category,"Outdoor")&&((ProductAdapter)list.getAdapter()).size()>8);
             instrument.runOnMainSync(()->manager.scrollToPositionWithOffset(4,-3));instrument.waitForIdleSync();
             instrument.runOnMainSync(()->catalog.navigator.catalog(2));
-            waitUntil(()->((com.example.shop.model.Category)category.getSelectedItem()).id==2&&((ProductAdapter)list.getAdapter()).size()>8);
+            waitUntil(()->selectedButton(category,"Home & Living")&&((ProductAdapter)list.getAdapter()).size()>8);
             instrument.runOnMainSync(()->manager.scrollToPositionWithOffset(7,-5));instrument.waitForIdleSync();
             instrument.runOnMainSync(catalog::onBackPressed);
-            waitUntil(()->((com.example.shop.model.Category)category.getSelectedItem()).id==4&&((ProductAdapter)list.getAdapter()).size()>8);
+            waitUntil(()->selectedButton(category,"Outdoor")&&((ProductAdapter)list.getAdapter()).size()>8);
             instrument.waitForIdleSync();
             assertEquals("",search.getText().toString());
             assertEquals(4,manager.findFirstVisibleItemPosition());
             instrument.runOnMainSync(catalog::onBackPressed);
             waitUntil(()->"Edition".equals(search.getText().toString())&&((ProductAdapter)list.getAdapter()).size()>12);
             instrument.waitForIdleSync();
-            assertEquals(0,((com.example.shop.model.Category)category.getSelectedItem()).id);
+            assertTrue(findButton(category,catalog.getString(R.string.all_categories)).isSelected());
             assertEquals(10,manager.findFirstVisibleItemPosition());
             assertEquals(-7,manager.findViewByPosition(10).getTop()-list.getPaddingTop());
             assertTrue(catalog.pageCallCount()>=before+2);
@@ -390,6 +390,7 @@ public final class UiFoundationDeviceTest {
         }
         return null;
     }
+    private static boolean selectedButton(View root,String prefix){Button button=findButton(root,prefix);return button!=null&&button.isSelected();}
     private static android.widget.TextView findText(View root,String exact){
         if(root instanceof android.widget.TextView&&exact.contentEquals(((android.widget.TextView)root).getText()))return (android.widget.TextView)root;
         if(root instanceof ViewGroup){ViewGroup group=(ViewGroup)root;

@@ -1,6 +1,7 @@
 package com.example.shop.presentation;
 
 import java.util.Objects;
+import com.example.shop.network.ApiClient;
 
 /** Reusable single-resource presenter. Caller supplies lifecycle-scoped async work. */
 public final class ScreenLoader<T> {
@@ -21,7 +22,12 @@ public final class ScreenLoader<T> {
         view.render(ScreenState.loading(current));
         requests.attach("screen",ticket,source.load(key,(value,error)->{
             if(!requests.complete("screen",ticket))return;
-            if(error!=null){view.render(FailureKind.offline(error)?ScreenState.offline(current,null,FailureKind.type(error)):ScreenState.error(current,null,FailureKind.type(error)));return;}
+            if(error!=null){
+                view.render(FailureKind.offline(error)?ScreenState.offline(current,null,FailureKind.type(error)):
+                    error instanceof ApiClient.ApiException?ScreenState.errorHttp(current,FailureKind.type(error),((ApiClient.ApiException)error).status):
+                    ScreenState.error(current,null,FailureKind.type(error)));
+                return;
+            }
             current=value;
             currentKey=key;
             view.render(value==null?ScreenState.empty(null):ScreenState.content(value));

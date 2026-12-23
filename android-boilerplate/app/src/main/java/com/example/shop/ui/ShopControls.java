@@ -59,10 +59,17 @@ final class ShopControls {
         group.addView(field,new LinearLayout.LayoutParams(-1,-2));return group;
     }
     static Button chip(AppActivity host,String label,boolean selected,Runnable action){
-        Button button=host.button(label,false,action);
+        Button button=host.button(label+(selected?host.getString(R.string.selected_suffix):""),false,action);
         int fill=selected?host.accent:ThemeTokens.SURFACE;
         actionColors(host,button,fill,selected?ThemeTokens.contrast(fill):ThemeTokens.INK,
             selected?ThemeTokens.essentialOutline(fill,ThemeTokens.CANVAS):ThemeTokens.CONTROL_OUTLINE,20);
+        button.setMinWidth(host.dp(ThemeTokens.TOUCH_MIN_DP));
+        button.setContentDescription(selected?host.getString(R.string.selected_tab,label):label);
+        if(selected){
+            Drawable check=host.getDrawable(R.drawable.ic_check).mutate();check.setTint(ThemeTokens.contrast(fill));
+            check.setBounds(0,0,host.dp(18),host.dp(18));button.setCompoundDrawablesRelative(check,null,null,null);
+            button.setCompoundDrawablePadding(host.dp(6));
+        }
         ShopControls.selected(button,selected);return button;
     }
     static Button swatch(AppActivity host,String label,int color,boolean selected,Runnable action){

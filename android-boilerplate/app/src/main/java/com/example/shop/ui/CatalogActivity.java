@@ -3,7 +3,6 @@ package com.example.shop.ui;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.Parcelable;
 import android.text.*;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
@@ -17,44 +16,53 @@ import com.example.shop.presentation.Cancellable;
 import com.example.shop.presentation.CatalogController;
 import com.example.shop.presentation.ScreenLoader;
 import com.example.shop.presentation.ScreenState;
-import com.example.shop.presentation.ScrollRestoration;
 import java.util.*;
 
 public final class CatalogActivity extends AppActivity {
+    @Override protected int horizontalInsetDp(){
+        int width=getResources().getConfiguration().screenWidthDp;
+        return width<360?14:width<470?19:16;
+    }
     public static final String EXTRA_CATEGORY="category_id";
     private final Handler debounce=new Handler(Looper.getMainLooper());
     private final List<Category> choices=new ArrayList<>();
+    private final List<Category> knownCategories=new ArrayList<>();
+    private final CatalogAnchorCoordinator anchors=new CatalogAnchorCoordinator();
+    private boolean categoriesAuthoritative;
     private CatalogController controller;
     private ProductAdapter adapter;
     private LinearLayoutManager manager;
     private RecyclerView list;
-    private Spinner categories;
+    private HorizontalScrollView categoryScroll;
+    private LinearLayout categoryChips;
+    private Button clearAll,categoryRetry;
     private TextView categoryStatus;
     private StateView stateView;
     private EditText searchField;
     private boolean programmaticFilter;
     private int pageCallCount;
+    private boolean lastHasMore;
     private long selectedCategory;
     private String query="";
-    private Parcelable pendingScroll;
-    private int pendingScrollIndex=-1;
-    private NavigationState.ShopAnchor routeAnchor;
     private final Runnable searchNow=()->{controller.setFilter(query,selectedCategory);list.scrollToPosition(0);};
 
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);root();
         boolean navigation=getIntent().getBooleanExtra(EXTRA_NAVIGATION,false);
+        NavigationState.ShopAnchor target;
         if(navigation){
-            routeAnchor=services.navigation().shop();
+            target=services.navigation().shop();
             boolean categoryAction=navigationCommand(getIntent())==NavigationState.Command.APPLY_CATEGORY;
-            selectedCategory=categoryAction?getIntent().getLongExtra(EXTRA_CATEGORY,0):routeAnchor.categoryId;
-            query=categoryAction?"":routeAnchor.query;
-            if(!categoryAction)pendingScrollIndex=routeAnchor.firstVisible;
+            selectedCategory=categoryAction?getIntent().getLongExtra(EXTRA_CATEGORY,0):target.categoryId;
+            query=categoryAction?"":target.query;
+            if(!categoryAction)anchors.restore(target);
             getIntent().removeExtra(EXTRA_NAVIGATION);getIntent().removeExtra(EXTRA_NAVIGATION_COMMAND);
         }else{
-            selectedCategory=state==null?getIntent().getLongExtra(EXTRA_CATEGORY,0):state.getLong("category");
-            query=state==null?"":state.getString("query","");
-            if(state!=null){pendingScroll=state.getParcelable("list_state");pendingScrollIndex=state.getInt("scroll_index",-1);}
+            target=state==null?services.navigation().shop():(NavigationState.ShopAnchor)state.getSerializable("shop_anchor");
+            if(target==null)target=new NavigationState.ShopAnchor(state==null?"":state.getString("query",""),
+                state==null?getIntent().getLongExtra(EXTRA_CATEGORY,0):state.getLong("category"),
+                state==null?0:Math.max(0,state.getInt("scroll_index",0)),0);
+            selectedCategory=target.categoryId;query=target.query;anchors.restore(target);
         }
         controller=new CatalogController(new CatalogController.Port(){
             @Override public Cancellable page(String q,long category,String cursor,ScreenLoader.Callback<com.example.shop.model.ProductPage> done){
@@ -72,16 +80,23 @@ public final class CatalogActivity extends AppActivity {
             @Override public void categories(List<Category> values,boolean authoritative,ScreenState.Kind status){renderCategories(values,authoritative,status);}
         });
         titleBar(getString(R.string.app_name));
+        fill(root,text(getString(R.string.catalog_heading),23,INK,true));space(root,8);
+        fill(root,text(getString(R.string.search_products),com.example.shop.data.ThemeTokens.LABEL_SP,INK,true));space(root,4);
         ShopControls.SearchControl searchControl=new ShopControls.SearchControl(this,query);
         EditText search=searchControl.input;searchField=search;search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         search.setFilters(new InputFilter[]{new InputFilter.LengthFilter(100)});
         fill(root,searchControl);space(root,8);
-        categories=new Spinner(this);categories.setContentDescription(getString(R.string.filter_category));
-        categories.setBackgroundTintList(android.content.res.ColorStateList.valueOf(com.example.shop.data.ThemeTokens.FOCUS));fill(root,categories);
+        fill(root,text(getString(R.string.filter_category),com.example.shop.data.ThemeTokens.LABEL_SP,INK,true));space(root,4);
+        categoryScroll=new HorizontalScrollView(this);categoryScroll.setHorizontalScrollBarEnabled(false);
+        categoryScroll.setContentDescription(getString(R.string.filter_category));
+        categoryChips=horizontal();categoryScroll.addView(categoryChips);fill(root,categoryScroll);
+        clearAll=button(getString(R.string.clear_all_filters),false,this::clearAllFilters);
+        fill(root,clearAll);
         categoryStatus=text("",12,MUTED,false);fill(root,categoryStatus);categoryStatus.setVisibility(View.GONE);
-        categoryStatus.setOnClickListener(v->controller.refreshCategories());
+        categoryRetry=button(getString(R.string.retry_categories),false,()->controller.refreshCategories());
+        fill(root,categoryRetry);categoryRetry.setVisibility(View.GONE);
         setCategories(Collections.emptyList(),false);space(root,8);
-        list=new RecyclerView(this);manager=new LinearLayoutManager(this);list.setLayoutManager(manager);list.setHasFixedSize(true);
+        list=new RecyclerView(this);manager=new LinearLayoutManager(this);list.setLayoutManager(manager);list.setHasFixedSize(false);
         list.setItemAnimator(null);adapter=new ProductAdapter(this,p->navigator.product(p.id));
         list.setAdapter(adapter);root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         stateView=new StateView(this,()->controller.retry());fill(root,stateView);
@@ -90,29 +105,22 @@ public final class CatalogActivity extends AppActivity {
             @Override public void beforeTextChanged(CharSequence s,int st,int c,int a){}
             @Override public void onTextChanged(CharSequence s,int st,int before,int count){
                 if(programmaticFilter)return;
-                query=s.toString().trim();pendingScroll=null;pendingScrollIndex=-1;
-                controller.invalidatePending();debounce.removeCallbacks(searchNow);debounce.postDelayed(searchNow,300);
+                query=s.toString().trim();anchors.filterChanged();updateClearAll();
+                controller.invalidatePending();adapter.loading();list.scrollToPosition(0);
+                stateView.show(ScreenState.Kind.LOADING,getString(R.string.loading_products));
+                debounce.removeCallbacks(searchNow);debounce.postDelayed(searchNow,300);
             }
             @Override public void afterTextChanged(Editable e){}
         });
         search.setOnEditorActionListener((v,action,event)->{
             if(action==EditorInfo.IME_ACTION_SEARCH){debounce.removeCallbacks(searchNow);searchNow.run();return true;}return false;
         });
-        categories.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
-            @Override public void onItemSelected(android.widget.AdapterView<?> p,View v,int pos,long id){
-                if(pos>=0&&pos<choices.size()){
-                    long next=choices.get(pos).id;
-                    if(next!=selectedCategory){selectedCategory=next;pendingScroll=null;pendingScrollIndex=-1;
-                        debounce.removeCallbacks(searchNow);controller.setFilter(query,selectedCategory);list.scrollToPosition(0);}
-                }
-            }
-            @Override public void onNothingSelected(android.widget.AdapterView<?> p){}
-        });
         list.addOnScrollListener(new RecyclerView.OnScrollListener(){
             @Override public void onScrolled(RecyclerView view,int dx,int dy){
                 if(dy>0&&manager.findLastVisibleItemPosition()>=adapter.getItemCount()-5)controller.next();
             }
         });
+        list.addOnLayoutChangeListener((view,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->completeAnchorIfVisible());
         controller.loadCategories();controller.setFilter(query,selectedCategory);
     }
     void onNavigationIntent(android.content.Intent intent,NavigationState.Command command){
@@ -122,25 +130,36 @@ public final class CatalogActivity extends AppActivity {
             if(category<0)category=0;
             anchor=new NavigationState.ShopAnchor("",category,0,0);
         }
+        if(CatalogCategoryPolicy.resolve(anchor.categoryId,knownCategories,categoriesAuthoritative)==CatalogCategoryPolicy.Resolution.REMOVED){
+            anchor=new NavigationState.ShopAnchor(anchor.query,0,0,0);
+            services.navigation().shop(anchor);
+        }
+        final NavigationState.ShopAnchor requested=anchor;
         CatalogRoutePlan plan=CatalogRoutePlan.decide(command,anchor,query,selectedCategory,adapter.size());
         if(plan.filterRequest){
             programmaticFilter=true;
             query=anchor.query;selectedCategory=anchor.categoryId;
             debounce.removeCallbacks(searchNow);
-            searchField.setText(query);programmaticFilter=false;
-            for(int i=0;i<choices.size();i++)if(choices.get(i).id==selectedCategory){categories.setSelection(i);break;}
-            pendingScroll=null;pendingScrollIndex=anchor.firstVisible;routeAnchor=anchor;
+            searchField.setText(query);
+            setCategories(knownCategories,categoriesAuthoritative,false);
+            programmaticFilter=false;
+            anchors.filterChanged();
+            if(command==NavigationState.Command.RESTORE)anchors.restore(requested);
             controller.setFilter(query,selectedCategory);
             if(list!=null)list.scrollToPosition(0);
         }else{
-            routeAnchor=anchor;pendingScrollIndex=anchor.firstVisible;
+            programmaticFilter=true;
+            selectedCategory=anchor.categoryId;setCategories(knownCategories,categoriesAuthoritative,false);
+            programmaticFilter=false;
+            anchors.restore(anchor);
             if(plan.scrollLoaded){
                 manager.scrollToPositionWithOffset(anchor.firstVisible,anchor.offsetPx);
-                pendingScrollIndex=-1;routeAnchor=null;
-            }else controller.next();
+                list.post(this::completeAnchorIfVisible);
+            }else controller.replay();
         }
     }
     private void renderProducts(ScreenState<List<Product>> screen,boolean append,boolean hasMore){
+        lastHasMore=hasMore;
         if(screen.kind==ScreenState.Kind.LOADING&&screen.data.isEmpty()){
             adapter.loading();stateView.show(ScreenState.Kind.LOADING,getString(R.string.loading_products));return;
         }
@@ -155,14 +174,14 @@ public final class CatalogActivity extends AppActivity {
         else if(screen.kind==ScreenState.Kind.EMPTY)message=getString(R.string.no_matching_products);
         else if(screen.kind==ScreenState.Kind.CONTENT&&!hasMore)message=getString(R.string.end_of_results);
         stateView.show(screen.kind,message,screen.failure);
-        if((screen.kind==ScreenState.Kind.CONTENT||screen.kind==ScreenState.Kind.EMPTY)&&pendingScroll!=null){
-            if(ScrollRestoration.needsMore(pendingScrollIndex,adapter.size(),hasMore)){controller.next();return;}
-            manager.onRestoreInstanceState(pendingScroll);pendingScroll=null;pendingScrollIndex=-1;
-        }
-        if((screen.kind==ScreenState.Kind.CONTENT||screen.kind==ScreenState.Kind.EMPTY)&&pendingScroll==null&&pendingScrollIndex>=0){
-            if(ScrollRestoration.needsMore(pendingScrollIndex,adapter.size(),hasMore)){controller.next();return;}
-            manager.scrollToPositionWithOffset(pendingScrollIndex,routeAnchor==null?0:routeAnchor.offsetPx);
-            pendingScrollIndex=-1;routeAnchor=null;
+        if(screen.kind==ScreenState.Kind.CONTENT||screen.kind==ScreenState.Kind.EMPTY){
+            CatalogAnchorCoordinator.Step step=anchors.step(query,selectedCategory,adapter.size(),hasMore,true);
+            if(step==CatalogAnchorCoordinator.Step.MORE){controller.next();return;}
+            if(step==CatalogAnchorCoordinator.Step.EMPTY){anchors.positioned();services.navigation().shop(new NavigationState.ShopAnchor(query,selectedCategory,0,0));}
+            if(step==CatalogAnchorCoordinator.Step.POSITION){
+                manager.scrollToPositionWithOffset(anchors.position(adapter.size()),anchors.offset(adapter.size()));
+                list.post(this::completeAnchorIfVisible);
+            }
         }
         if(screen.kind==ScreenState.Kind.CONTENT&&hasMore)list.post(()->{
             if(!isDestroyed()&&!list.canScrollVertically(1))controller.next();
@@ -170,34 +189,73 @@ public final class CatalogActivity extends AppActivity {
     }
     private void renderCategories(List<Category> values,boolean authoritative,ScreenState.Kind status){
         if(status==ScreenState.Kind.ERROR||status==ScreenState.Kind.OFFLINE){
-            categoryStatus.setText(R.string.category_refresh_error);categoryStatus.setVisibility(View.VISIBLE);categoryStatus.setClickable(true);return;
+            categoryStatus.setText(R.string.category_refresh_error);categoryStatus.setVisibility(View.VISIBLE);
+            categoryRetry.setVisibility(View.VISIBLE);return;
         }
-        setCategories(values,authoritative);
+        setCategories(values,authoritative,true);
+        categoryRetry.setVisibility(View.GONE);
         categoryStatus.setVisibility(authoritative?View.GONE:View.VISIBLE);
-        categoryStatus.setText(R.string.refreshing_categories);categoryStatus.setClickable(false);
+        categoryStatus.setText(R.string.refreshing_categories);
     }
-    private void setCategories(List<Category> values,boolean authoritative){
-        choices.clear();choices.add(new Category(0,getString(R.string.all_categories),0,""));choices.addAll(values);
-        int index=0;for(int i=0;i<choices.size();i++)if(choices.get(i).id==selectedCategory)index=i;
-        if(index==0&&selectedCategory>0&&!authoritative){choices.add(new Category(selectedCategory,getString(R.string.selected_category),0,""));index=choices.size()-1;}
-        boolean removed=authoritative&&index==0&&selectedCategory>0;
-        if(removed)selectedCategory=0;
-        ArrayAdapter<Category> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,new ArrayList<>(choices));a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        categories.setAdapter(a);categories.setSelection(index);
-        if(removed&&adapter!=null){pendingScroll=null;pendingScrollIndex=-1;controller.setFilter(query,0);list.scrollToPosition(0);}
+    private void setCategories(List<Category> values,boolean authoritative){setCategories(values,authoritative,false);}
+    private void setCategories(List<Category> values,boolean authoritative,boolean reloadOnRemoval){
+        List<Category> source=new ArrayList<>(values);
+        knownCategories.clear();knownCategories.addAll(source);categoriesAuthoritative=authoritative;
+        choices.clear();choices.add(new Category(0,getString(R.string.all_categories),0,""));choices.addAll(source);
+        CatalogCategoryPolicy.Resolution resolution=CatalogCategoryPolicy.resolve(selectedCategory,source,authoritative);
+        boolean removed=resolution==CatalogCategoryPolicy.Resolution.REMOVED;
+        if(removed){selectedCategory=0;anchors.filterChanged();services.navigation().shop(new NavigationState.ShopAnchor(query,0,0,0));}
+        if(resolution==CatalogCategoryPolicy.Resolution.PROVISIONAL)
+            choices.add(new Category(selectedCategory,getString(R.string.selected_category),0,""));
+        categoryChips.removeAllViews();
+        for(Category category:choices){
+            Button chip=ShopControls.chip(this,category.title,category.id==selectedCategory,()->selectCategory(category.id));
+            LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-2,-2);params.rightMargin=dp(8);
+            categoryChips.addView(chip,params);
+        }
+        updateClearAll();
+        if(removed&&reloadOnRemoval&&adapter!=null){controller.setFilter(query,0);list.scrollToPosition(0);}
     }
+    private void selectCategory(long id){
+        if(id==selectedCategory)return;
+        selectedCategory=id;anchors.filterChanged();debounce.removeCallbacks(searchNow);
+        setCategories(knownCategories,categoriesAuthoritative,false);
+        controller.setFilter(query,id);list.scrollToPosition(0);
+    }
+    private void clearAllFilters(){
+        if(query.isEmpty()&&selectedCategory==0)return;
+        debounce.removeCallbacks(searchNow);anchors.filterChanged();programmaticFilter=true;
+        query="";selectedCategory=0;searchField.setText("");programmaticFilter=false;
+        setCategories(knownCategories,categoriesAuthoritative,false);
+        controller.setFilter("",0);list.scrollToPosition(0);
+    }
+    private void updateClearAll(){if(clearAll!=null)clearAll.setVisibility(query.isEmpty()&&selectedCategory==0?View.GONE:View.VISIBLE);}
     @Override protected void onSaveInstanceState(Bundle state){
+        if(ownsRoute(services.navigation().current()))captureNavigationAnchor();
         state.putLong("category",selectedCategory);state.putString("query",query);
-        state.putParcelable("list_state",pendingScroll!=null?pendingScroll:manager.onSaveInstanceState());
-        state.putInt("scroll_index",pendingScroll!=null?pendingScrollIndex:manager.findFirstVisibleItemPosition());
+        state.putSerializable("shop_anchor",anchors.capture(query,selectedCategory,
+            manager==null?0:Math.max(0,manager.findFirstVisibleItemPosition()),visibleOffset()));
         super.onSaveInstanceState(state);
     }
     @Override protected void captureNavigationAnchor(){
         if(manager==null)return;
-        int position=Math.max(0,manager.findFirstVisibleItemPosition());
-        View first=manager.findViewByPosition(position);
-        int offset=first==null?0:first.getTop()-list.getPaddingTop();
-        services.navigation().shop(new NavigationState.ShopAnchor(query,selectedCategory,position,offset));
+        services.navigation().shop(anchors.capture(query,selectedCategory,manager.findFirstVisibleItemPosition(),visibleOffset()));
+    }
+    private int visibleOffset(){
+        if(manager==null||list==null)return 0;
+        int position=manager.findFirstVisibleItemPosition();View first=manager.findViewByPosition(position);
+        return first==null?0:first.getTop()-list.getPaddingTop();
+    }
+    private void completeAnchorIfVisible(){
+        NavigationState.ShopAnchor desired=anchors.desired();
+        if(desired==null||!desired.query.equals(query)||desired.categoryId!=selectedCategory)return;
+        int position=anchors.position(adapter.size());
+        if(adapter.size()==0)return;
+        View target=manager.findViewByPosition(position);
+        if(target!=null&&(Math.abs(target.getTop()-list.getPaddingTop()-anchors.offset(adapter.size()))<=2||
+            !lastHasMore&&!list.canScrollVertically(1))){
+            anchors.positioned();captureNavigationAnchor();
+        }
     }
     @Override protected void onDestroy(){debounce.removeCallbacksAndMessages(null);controller.close();super.onDestroy();}
     int pageCallCount(){return pageCallCount;}

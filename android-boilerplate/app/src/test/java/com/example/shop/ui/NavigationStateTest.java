@@ -125,6 +125,17 @@ public class NavigationStateTest {
         assertEquals(4,nav.shop().categoryId);
         assertNull(nav.back());
     }
+    @Test public void freshLauncherRootClearsSurvivingTaskRouteButRetainsShopFilter(){
+        NavigationState nav=new NavigationState();
+        nav.shop(new NavigationState.ShopAnchor("mug",2,23,-7));
+        nav.select(NavigationState.Tab.EXPLORE);nav.remote("discover");
+        long old=nav.routeGeneration();
+        nav.freshLauncherRoot();
+        assertEquals(NavigationState.Tab.SHOP,nav.current().tab);
+        assertEquals(0,nav.historySize());assertTrue(nav.routeGeneration()>old);
+        assertEquals("mug",nav.shop().query);assertEquals(23,nav.shop().firstVisible);
+        assertNull(nav.back());
+    }
     @Test public void olderSameRouteSnapshotCannotOverwriteNewerAnchor(){
         NavigationState nav=new NavigationState();nav.select(NavigationState.Tab.EXPLORE);
         nav.directoryPosition(2);NavigationState.Snapshot older=nav.snapshot();
