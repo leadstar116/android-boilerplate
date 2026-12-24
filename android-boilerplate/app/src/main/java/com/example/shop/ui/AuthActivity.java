@@ -29,6 +29,7 @@ public final class AuthActivity extends AppActivity {
     private AuthState currentState;
     private AuthViewPolicy policy;
     private boolean resetAwaiting,signOutAwaiting,active=true,passwordVisible;
+    private long modeIntentGeneration=-1,deferredLoginGeneration=-1;
     private EditText email,password;
     private TextView heading,status,pendingNote,identity;
     private Button submit,toggle,reveal,retryStatus,retryPending,resetStatus,logout;
@@ -41,6 +42,8 @@ public final class AuthActivity extends AppActivity {
             AuthViewPolicy.Mode.REGISTER:AuthViewPolicy.Mode.LOGIN;
         resetAwaiting=state!=null&&state.getBoolean("reset_awaiting");
         signOutAwaiting=state!=null&&state.getBoolean("signout_awaiting");
+        modeIntentGeneration=state==null?-1:state.getLong("mode_intent_generation",-1);
+        deferredLoginGeneration=state==null?-1:state.getLong("deferred_login_generation",-1);
         buildBody();
         bottomNav(NavigationState.Tab.ACCOUNT);
         controller=new AuthController(new AuthController.Port(){
@@ -69,7 +72,8 @@ public final class AuthActivity extends AppActivity {
         identityBlock.setBackground(ShopControls.surface(this,SURFACE,ThemeTokens.CONTROL_OUTLINE,16));
         identity=text("",16,INK,false);fill(identityBlock,identity);space(identityBlock,12);
         logout=button(getString(R.string.log_out),true,()->{
-            if(policy!=null&&policy.signOut){signOutAwaiting=true;controller.signOut();}
+            if(policy!=null&&policy.signOut){signOutAwaiting=true;
+                modeIntentGeneration=services.navigation().registerModeGeneration();controller.signOut();}
         });
         fill(identityBlock,logout);section(identityBlock,12);
 
@@ -123,11 +127,12 @@ public final class AuthActivity extends AppActivity {
         AuthState previous=currentState;currentState=state;
         if(previous!=null&&previous.kind==AuthState.Kind.SIGNING_IN&&state.kind!=AuthState.Kind.SIGNING_IN)clearPassword();
         if(resetAwaiting&&state.kind==AuthState.Kind.SIGNED_OUT){
-            resetAwaiting=false;mode=AuthViewPolicy.Mode.LOGIN;saveMode();
-        }else if(resetAwaiting&&state.kind==AuthState.Kind.LOCAL_STORAGE_ERROR){resetAwaiting=false;}
+            resetAwaiting=false;completeLoginMode();
+        }else if(resetAwaiting&&state.kind==AuthState.Kind.LOCAL_STORAGE_ERROR&&
+            !controller.isResetOutcomeUncertain()){resetAwaiting=false;}
         if(signOutAwaiting&&(state.kind==AuthState.Kind.SIGNED_OUT||state.kind==AuthState.Kind.REVOCATION_PENDING||
             state.kind==AuthState.Kind.REVOCATION_FAILED||state.kind==AuthState.Kind.EXPIRED)){
-            signOutAwaiting=false;mode=AuthViewPolicy.Mode.LOGIN;saveMode();
+            signOutAwaiting=false;completeLoginMode();
         }else if(signOutAwaiting&&(state.kind==AuthState.Kind.LOCAL_STORAGE_ERROR||state.kind==AuthState.Kind.ERROR)){
             signOutAwaiting=false;
         }
@@ -224,13 +229,28 @@ public final class AuthActivity extends AppActivity {
             .setNegativeButton(android.R.string.cancel,null)
             .setPositiveButton(R.string.reset_local_session,(dialog,which)->{
                 if(policy==null||!policy.reset)return;
-                resetAwaiting=true;clearPassword();controller.resetLocal();
+                resetAwaiting=true;modeIntentGeneration=services.navigation().registerModeGeneration();
+                clearPassword();controller.resetLocal();
             }).show();
     }
     private void saveMode(){if(ownsRoute(services.navigation().current()))services.navigation().registerMode(mode==AuthViewPolicy.Mode.REGISTER);}
+    /** A hidden completion may change form mode only if its original choice still owns it. */
+    private void completeLoginMode(){
+        NavigationState navigation=services.navigation();
+        if(modeIntentGeneration<0)return;
+        if(!ownsRoute(navigation.current())){deferredLoginGeneration=modeIntentGeneration;return;}
+        if(navigation.registerModeGeneration()==modeIntentGeneration)navigation.registerMode(false);
+        mode=navigation.registerMode()?AuthViewPolicy.Mode.REGISTER:AuthViewPolicy.Mode.LOGIN;
+        modeIntentGeneration=-1;deferredLoginGeneration=-1;
+    }
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);
         if(!ownsRoute(services.navigation().current()))return;
+        if(deferredLoginGeneration>=0){
+            if(services.navigation().registerModeGeneration()==deferredLoginGeneration)
+                services.navigation().registerMode(false);
+            deferredLoginGeneration=-1;modeIntentGeneration=-1;
+        }
         AuthViewPolicy.Mode restored=services.navigation().registerMode()?AuthViewPolicy.Mode.REGISTER:AuthViewPolicy.Mode.LOGIN;
         if(mode!=restored){mode=restored;clearPassword();if(currentState!=null)renderState(currentState);}
     }
@@ -239,6 +259,8 @@ public final class AuthActivity extends AppActivity {
         clearPassword();saveMode();state.putBoolean("register",mode==AuthViewPolicy.Mode.REGISTER);
         state.putBoolean("reset_awaiting",resetAwaiting);
         state.putBoolean("signout_awaiting",signOutAwaiting);
+        state.putLong("mode_intent_generation",modeIntentGeneration);
+        state.putLong("deferred_login_generation",deferredLoginGeneration);
         super.onSaveInstanceState(state);
     }
     @Override protected void onStop(){clearPassword();super.onStop();}

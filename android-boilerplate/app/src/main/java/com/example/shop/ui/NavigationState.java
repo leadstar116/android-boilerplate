@@ -85,11 +85,13 @@ public final class NavigationState {
         public final boolean registerMode;
         public final long revision;
         public final long routeGeneration;
+        public final long modeGeneration;
         private Snapshot(Route current,ArrayList<Entry> history,ShopAnchor shop,DirectoryAnchor directory,
-                         RemoteScroll remote,boolean registerMode,long revision,long routeGeneration){
+                         RemoteScroll remote,boolean registerMode,long revision,long routeGeneration,long modeGeneration){
             this.current=current;this.history=history;this.shop=shop;this.directory=directory;this.remote=remote;
             this.directoryPosition=directory.firstVisible;this.registerMode=registerMode;this.revision=revision;
             this.routeGeneration=routeGeneration;
+            this.modeGeneration=modeGeneration;
         }
     }
     public static final class Transition {
@@ -106,6 +108,7 @@ public final class NavigationState {
     private boolean registerMode,used,restoredOnly;
     private long revision;
     private long routeGeneration;
+    private long modeGeneration;
     public synchronized Route current(){return current;}
     public synchronized int historySize(){return history.size();}
     public synchronized long routeGeneration(){return routeGeneration;}
@@ -113,6 +116,8 @@ public final class NavigationState {
     public synchronized DirectoryAnchor directory(){return directory;}
     public synchronized int directoryPosition(){return directory.firstVisible;}
     public synchronized boolean registerMode(){return registerMode;}
+    /** Changes only when the Account form choice changes, including a later change back. */
+    public synchronized long registerModeGeneration(){return modeGeneration;}
     public synchronized int remoteScroll(String pageId){return remote!=null&&remote.pageId.equals(pageId)?remote.scrollY:0;}
     public synchronized void shop(ShopAnchor value){
         if(value==null)throw new IllegalArgumentException("Missing shop anchor");
@@ -127,7 +132,7 @@ public final class NavigationState {
         RemoteScroll value=new RemoteScroll(pageId,scrollY);
         if(remote==null||!remote.pageId.equals(pageId)||remote.scrollY!=scrollY){remote=value;changed();}
     }
-    public synchronized void registerMode(boolean value){if(registerMode!=value){registerMode=value;changed();}}
+    public synchronized void registerMode(boolean value){if(registerMode!=value){registerMode=value;changed();modeGeneration++;}}
     /** A selected tab tap is a no-op, including on a category-action Shop route. */
     public synchronized boolean select(Tab tab){
         if(tab==null)throw new IllegalArgumentException("Missing tab");
@@ -172,17 +177,18 @@ public final class NavigationState {
         if(!current.equals(Route.tab(Tab.SHOP))){routeChanged();current=Route.tab(Tab.SHOP);return current;}
         return null;
     }
-    public synchronized Snapshot snapshot(){return new Snapshot(current,new ArrayList<>(history),shop,directory,remote,registerMode,revision,routeGeneration);}
+    public synchronized Snapshot snapshot(){return new Snapshot(current,new ArrayList<>(history),shop,directory,remote,registerMode,revision,routeGeneration,modeGeneration);}
     /** A newer foreground snapshot may supersede an older restored task entry until live interaction. */
     public synchronized void restoreIfFresh(Snapshot saved){
         if(saved==null||(used&&!restoredOnly)||saved.revision<revision||
             restoredOnly&&saved.revision==revision||!valid(saved.current)||!valid(saved.shop)||
             !valid(saved.directory)||!valid(saved.remote)||saved.history==null||
-            saved.history.size()>MAX_HISTORY||saved.revision<0||saved.routeGeneration<0||saved.routeGeneration>saved.revision)return;
+            saved.history.size()>MAX_HISTORY||saved.revision<0||saved.routeGeneration<0||saved.routeGeneration>saved.revision||
+            saved.modeGeneration<0||saved.modeGeneration>saved.revision)return;
         for(Entry entry:saved.history)if(!valid(entry))return;
         current=saved.current;history.clear();history.addAll(saved.history);
         shop=saved.shop;directory=saved.directory;remote=saved.remote;registerMode=saved.registerMode;
-        revision=saved.revision;routeGeneration=saved.routeGeneration;used=true;restoredOnly=true;
+        revision=saved.revision;routeGeneration=saved.routeGeneration;modeGeneration=saved.modeGeneration;used=true;restoredOnly=true;
     }
     public synchronized List<Route> history(){
         ArrayList<Route> routes=new ArrayList<>(history.size());
@@ -196,7 +202,7 @@ public final class NavigationState {
     /** Instrumentation isolation only; never clears repositories, sessions, or preferences. */
     synchronized void resetForTests(){
         history.clear();current=Route.tab(Tab.SHOP);shop=new ShopAnchor("",0,0,0);
-        directory=new DirectoryAnchor(0,0);remote=null;registerMode=false;routeChanged();
+        directory=new DirectoryAnchor(0,0);remote=null;registerMode=false;modeGeneration=0;routeChanged();
     }
     private void changed(){used=true;restoredOnly=false;revision++;}
     private void routeChanged(){changed();routeGeneration++;}

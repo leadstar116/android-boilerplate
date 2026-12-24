@@ -4,6 +4,18 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class NavigationStateTest {
+    @Test public void accountModeGenerationRejectsOldCompletionEvenAfterModeReturnsToSameValue(){
+        NavigationState nav=new NavigationState();
+        nav.select(NavigationState.Tab.ACCOUNT);nav.registerMode(true);
+        long owner=nav.registerModeGeneration();
+        nav.select(NavigationState.Tab.SHOP);nav.select(NavigationState.Tab.ACCOUNT);
+        assertEquals(owner,nav.registerModeGeneration());
+        nav.registerMode(false);nav.registerMode(true);
+        assertTrue(nav.registerMode());assertTrue(nav.registerModeGeneration()>owner);
+        NavigationState restored=new NavigationState();restored.restoreIfFresh(nav.snapshot());
+        assertEquals(nav.registerModeGeneration(),restored.registerModeGeneration());
+        assertTrue(restored.registerMode());
+    }
     @Test public void repeatedTabsAndChildBackAreDeterministic(){
         NavigationState nav=new NavigationState();
         assertFalse(nav.select(NavigationState.Tab.SHOP));

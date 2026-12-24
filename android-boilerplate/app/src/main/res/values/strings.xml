@@ -74,7 +74,6 @@
     <string name="create_account">Create account</string>
     <string name="invalid_email">Enter a valid email</string>
     <string name="invalid_password">Use 8–128 characters</string>
-    <string name="please_wait">Please wait…</string>
     <string name="connection_retry">Could not connect. Try again.</string>
     <string name="request_timeout">The request took too long. Try again.</string>
     <string name="request_rate_limited">Too many requests. Try again shortly.</string>
@@ -109,7 +108,6 @@
     <string name="reset_local_session">Reset local account state</string>
     <string name="reset_local_session_warning">This removes the local session and any pending sign outs. Remote sessions may remain usable until their seven day expiry. Continue?</string>
     <string name="auth_capacity_error">Pending sign outs need to finish before another login. Check your connection and retry.</string>
-    <string name="signed_in_pending_signout">Signed in. A previous sign out is still pending.</string>
     <string name="retry_pending_signout">Retry pending sign out</string>
     <string name="session_revocation_pending">Signed out locally. Server sign out is pending.</string>
 </resources>

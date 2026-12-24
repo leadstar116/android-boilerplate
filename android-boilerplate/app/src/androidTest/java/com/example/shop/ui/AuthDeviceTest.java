@@ -125,8 +125,11 @@ public final class AuthDeviceTest {
             });
             assertNotNull(button(activity,activity.getString(R.string.register)));
             Field awaiting=AuthActivity.class.getDeclaredField("resetAwaiting");awaiting.setAccessible(true);
+            Field owner=AuthActivity.class.getDeclaredField("modeIntentGeneration");owner.setAccessible(true);
             instrument.runOnMainSync(()->{
-                try{awaiting.setBoolean(activity,true);}catch(IllegalAccessException error){throw new AssertionError(error);}
+                try{awaiting.setBoolean(activity,true);owner.setLong(activity,
+                    ((com.example.shop.ShopApplication)activity.getApplication()).services().navigation().registerModeGeneration());}
+                catch(IllegalAccessException error){throw new AssertionError(error);}
                 activity.renderState(new AuthState(AuthState.Kind.RESETTING,null,false,0));
             });
             assertNull(button(activity,activity.getString(R.string.register)));
@@ -138,7 +141,9 @@ public final class AuthDeviceTest {
             instrument.runOnMainSync(()->button(activity,activity.getString(R.string.create_account)).performClick());
             assertNotNull(button(activity,activity.getString(R.string.register)));
             instrument.runOnMainSync(()->{
-                try{awaiting.setBoolean(activity,true);}catch(IllegalAccessException error){throw new AssertionError(error);}
+                try{awaiting.setBoolean(activity,true);owner.setLong(activity,
+                    ((com.example.shop.ShopApplication)activity.getApplication()).services().navigation().registerModeGeneration());}
+                catch(IllegalAccessException error){throw new AssertionError(error);}
                 activity.renderState(new AuthState(AuthState.Kind.LOCAL_STORAGE_ERROR,null,false,0));
             });
             assertNotNull(button(activity,activity.getString(R.string.register)));
@@ -148,6 +153,35 @@ public final class AuthDeviceTest {
             assertNotNull(label(activity,activity.getString(R.string.offline_session)));
             assertNotNull(label(activity,activity.getString(R.string.previous_signout_pending)));
         }finally{instrument.runOnMainSync(activity::finishAffinity);}
+    }
+    @Test public void hiddenResetAndSignoutCompletionRespectNewerAccountMode() throws Exception {
+        for(boolean reset:new boolean[]{true,false})for(boolean newerChoice:new boolean[]{false,true}){
+            Instrumentation instrument=InstrumentationRegistry.getInstrumentation();AuthActivity activity=launch();
+            try{
+                NavigationState nav=((com.example.shop.ShopApplication)activity.getApplication()).services().navigation();
+                Field awaiting=AuthActivity.class.getDeclaredField(reset?"resetAwaiting":"signOutAwaiting");
+                Field owner=AuthActivity.class.getDeclaredField("modeIntentGeneration");
+                awaiting.setAccessible(true);owner.setAccessible(true);
+                instrument.runOnMainSync(()->{
+                    activity.renderState(new AuthState(AuthState.Kind.SIGNED_OUT,null,false,0));
+                    button(activity,activity.getString(R.string.create_account)).performClick();
+                    try{awaiting.setBoolean(activity,true);owner.setLong(activity,nav.registerModeGeneration());}
+                    catch(IllegalAccessException error){throw new AssertionError(error);}
+                    activity.renderState(new AuthState(reset?AuthState.Kind.RESETTING:AuthState.Kind.SIGNING_OUT,
+                        null,false,0));
+                    if(reset)nav.remote("about");else nav.select(NavigationState.Tab.SHOP);
+                    activity.renderState(new AuthState(AuthState.Kind.SIGNED_OUT,null,false,0));
+                    if(newerChoice){nav.registerMode(false);nav.registerMode(true);}
+                });
+                assertTrue(nav.registerMode()); // Hidden Activity must not write the newer route's anchor.
+                instrument.runOnMainSync(()->{
+                    if(reset)nav.back();else nav.select(NavigationState.Tab.ACCOUNT);
+                    activity.onNewIntent(new Intent(activity,AuthActivity.class));
+                });
+                assertEquals(newerChoice,nav.registerMode());
+                assertNotNull(button(activity,activity.getString(newerChoice?R.string.register:R.string.log_in)));
+            }finally{instrument.runOnMainSync(activity::finishAffinity);}
+        }
     }
     private static EditText[] fields(AuthActivity activity){
         java.util.ArrayList<EditText> found=new java.util.ArrayList<>();collect(activity.getWindow().getDecorView(),found);
